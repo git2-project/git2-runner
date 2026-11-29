@@ -7,11 +7,13 @@ ci-svc publishes domain events through its outbox, in the team's format (the sam
 - Each event is written to `ci_svc.outbox` **in the same transaction** as the change it describes: an event exists if and only if the change happened.
 - **How rows leave the outbox** ([ADR 0010](../decisions/0010-events-delivered-by-eventsink-push.md), agreed with codeplane on 8 Nov):
   - ci-svc's relay calls `events.v1.EventSink.Deliver` on every service subscribed to an event type. `events.v1` is defined in git2-codeplane, with a pointer in git2's `contracts/events/`.
-  - To receive our events, serve `EventSink` on your internal port and ask Osman to add you as a subscriber.
+  - To receive our events, serve `EventSink` on your internal port and ask Osman to add you as a subscriber: Deploy adds `<your host>:<port>=<type>|<type>` to `GIT2_CISVC_EVENT_SINKS` ([config.md](config.md)). You receive only the types you list.
   - Answer `OK` once you have stored the event, and do the work afterwards.
   - Answer `INVALID_ARGUMENT` (or `FAILED_PRECONDITION`) only for an event you can never handle, such as a type you do not handle. The relay then gives up on it for you.
   - Any other code is retried later, with a growing pause, and never dropped. That includes `UNKNOWN` (a plain Go error) and `UNIMPLEMENTED`, which gRPC also answers when your service does not serve `EventSink` yet.
-  - The relay is not built yet: git2-runner #48 (W5–W6). Until then, events wait in `ci_svc.outbox`; nothing is lost.
+  - The relay polls the outbox every second, with a 10 s deadline per `Deliver` call. A subscriber that fails is paused for 1 s, doubling up to 1 minute, and its later events wait meanwhile; other subscribers carry on. An event nobody subscribed to is marked delivered at once.
+  - Every ci-svc replica runs a relay. They claim disjoint rows (`FOR UPDATE SKIP LOCKED`), so replicas don't send the same event twice. Duplicates still happen after a crash or while one of several subscribers keeps failing.
+  - With `GIT2_CISVC_EVENT_SINKS` empty, the relay is off and events wait in `ci_svc.outbox`. Nothing is lost: the backlog goes out once a subscriber is configured.
   - Delivery is **at least once**: you may see an event twice, so drop duplicates by `event_id`.
 - Order is not guaranteed across pipelines. Within one pipeline, `PipelineCreated` is written before any `JobFinished`, and `PipelineFinished` after the last `JobFinished`, but delivery may still reorder them. Use `occurred_at` and the status, not arrival order.
 
