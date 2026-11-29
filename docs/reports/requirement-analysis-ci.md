@@ -1,5 +1,7 @@
 # Requirement Analysis Report: CI/CD section (WBS-18.5)
 
+> **Replaced on 29 Nov.** The deliverable is now the Requirements Specification, extended with screens and flow diagrams (Apo on git2 #51). Our parts of it are in [requirements-specification-ci.md](requirements-specification-ci.md). This analysis (object model, sequences, states and findings) can go into the Software Design Report (#37), as #51 suggests.
+
 **For:** Beste (editor of the Requirement Analysis Report, due Mon 23 Nov 2026). **From:** Osman, Pipelines lane. **Issue:** git2-runner #36, with the queue wording of #27.
 **Analyses:** the CI part of the Requirements Specification v1.1: T-10 (FR-50–FR-63), the runner part of T-11 (FR-66, FR-67), NFR-06, -07, -13, -14, -21, -26 and UC-21–UC-23.
 **Structure:** the usual analysis model (requirements, objects, dynamics, findings). Map the headings to the report template as you need; every diagram is Mermaid and renders on GitHub.
