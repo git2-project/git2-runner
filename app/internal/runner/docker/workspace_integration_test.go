@@ -5,6 +5,7 @@ package docker
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -35,7 +36,8 @@ func nonRootImage(t *testing.T, e *Executor) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = e.cli.ImageRemove(t.Context(), ref, client.ImageRemoveOptions{Force: true})
+		// Not t.Context(): it is canceled before cleanups run.
+		_, _ = e.cli.ImageRemove(context.Background(), ref, client.ImageRemoveOptions{Force: true})
 	})
 	return ref
 }
