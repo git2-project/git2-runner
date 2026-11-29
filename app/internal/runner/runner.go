@@ -116,11 +116,17 @@ func Dial(rawURL, token string) (*grpc.ClientConn, error) {
 	}
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(creds)}
 	if token != "" {
-		opts = append(opts, grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
-			cc *grpc.ClientConn, invoker grpc.UnaryInvoker, callOpts ...grpc.CallOption) error {
-			ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
-			return invoker(ctx, method, req, reply, cc, callOpts...)
-		}))
+		opts = append(opts,
+			grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any,
+				cc *grpc.ClientConn, invoker grpc.UnaryInvoker, callOpts ...grpc.CallOption) error {
+				ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+				return invoker(ctx, method, req, reply, cc, callOpts...)
+			}),
+			grpc.WithStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn,
+				method string, streamer grpc.Streamer, callOpts ...grpc.CallOption) (grpc.ClientStream, error) {
+				ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+				return streamer(ctx, desc, cc, method, callOpts...)
+			}))
 	}
 	return grpc.NewClient("dns:///"+u.Host, opts...)
 }
@@ -133,6 +139,11 @@ type Spec struct {
 	// Env holds NAME=value entries, secrets included. Executors pass it to
 	// the job without writing it to disk or to a command line.
 	Env []string
+	// Source is the tar archive of the job's commit (GetJobSource), to put
+	// in the job's working directory before the script starts. It is what
+	// users pushed: an executor must refuse entries that leave the
+	// directory. Nil means an empty working directory.
+	Source io.Reader
 }
 
 // Result is how a job ended. Failure is set when the job failed for a

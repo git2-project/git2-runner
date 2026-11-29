@@ -19,10 +19,12 @@ import "google/protobuf/duration.proto";
 //     the returned runner token in the runner's config file.
 //  2. Call RequestJob in a loop. It waits up to about 30 seconds and
 //     returns a job or nothing.
-//  3. While a job runs, call AppendLog with new output, and UpdateJob with
+//  3. Before the script starts, call GetJobSource and put the commit's
+//     files in the job's working directory.
+//  4. While a job runs, call AppendLog with new output, and UpdateJob with
 //     status RUNNING every 15 seconds as a heartbeat. A job whose runner
 //     stops sending heartbeats for 60 seconds fails as RUNNER_LOST.
-//  4. Finish with UpdateJob and status SUCCESS or FAILED.
+//  5. Finish with UpdateJob and status SUCCESS or FAILED.
 service RunnerService {
   // RegisterRunner trades a one-time registration token for a runner ID
   // and a runner token. The runner token is returned only here; ci-svc
@@ -76,6 +78,36 @@ service RunnerService {
   //   - NOT_FOUND: this runner is not running a job with this ID.
   //   - FAILED_PRECONDITION: the job already finished.
   rpc AppendLog(AppendLogRequest) returns (AppendLogResponse);
+
+  // GetJobSource streams the files of a running job's commit as a tar
+  // archive. The runner puts them in the job's working directory before
+  // the script starts. ci-svc reads them from git-svc (assumption A-04):
+  // runners never talk to git-svc.
+  //
+  // The archive is git-svc's CommitService.GetArchive: the files exactly
+  // as committed, at the archive's root, without a .git directory.
+  // Submodules are empty directories and Git LFS files are pointers. It is
+  // what users pushed, so an entry may be named ".." and a symlink may
+  // point anywhere: extract it only with a tool that never writes outside
+  // the target directory.
+  //
+  // The archive is complete only when the stream ends without an error. A
+  // tar cut between two files still reads as a whole archive, so discard
+  // what was received when the stream fails, and ask again for a
+  // retryable code. The call does not extend the job's lease: keep
+  // sending heartbeats while it runs.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: job_id is not a UUID.
+  //   - NOT_FOUND: this runner is not running a job with this ID.
+  //   - FAILED_PRECONDITION: the job already finished, or its commit is no
+  //     longer in its repository.
+  //   - RESOURCE_EXHAUSTED: the archive is larger than ci-svc's limit
+  //     (GIT2_CISVC_SOURCE_MAX_MB). Fail the job; asking again gives the
+  //     same answer.
+  //   - UNAVAILABLE: git-svc could not be reached, or its stream failed.
+  //     Ask again.
+  rpc GetJobSource(GetJobSourceRequest) returns (stream GetJobSourceResponse);
 }
 
 // RegisterRunnerRequest is the input of RegisterRunner.
@@ -237,4 +269,16 @@ message AppendLogResponse {
   // True once the log reached its size limit (4 MiB). Later output is
   // dropped, so the runner can stop sending it.
   bool truncated = 2;
+}
+
+// GetJobSourceRequest is the input of GetJobSource.
+message GetJobSourceRequest {
+  // ID of the job. Required.
+  string job_id = 1;
+}
+
+// GetJobSourceResponse is one message of GetJobSource's stream.
+message GetJobSourceResponse {
+  // The next piece of the tar archive, at most 64 KiB.
+  bytes data = 1;
 }

@@ -110,7 +110,19 @@ A job's environment is built in this order, a later one winning on equal names:
 
 ## The workspace
 
-v0 jobs start in an **empty** `/workspace` volume: the repository's source is not checked out yet. That arrives in W4–W5, when codeplane can hand ci-svc an archive of the commit (assumption A-04). Until then, jobs can only run commands that do not need the source.
+Every job starts in `/workspace` with **the files of the pushed commit**, exactly as committed, and the script runs there. ci-svc reads them from git-svc (`CommitService.GetArchive`, assumption A-04), the runner fetches them with `RunnerService.GetJobSource` and copies them into the job's volume through Docker's API before the script starts. The files belong to the image's user, so an image that runs as a non-root user can write anywhere in `/workspace`.
+
+It is not a Git clone. The differences:
+
+| In a clone | In `/workspace` |
+|---|---|
+| a `.git` directory | none: `git log`, `git describe` and `git status` fail. History needs a clone with a job token, which comes later (ADR 0004) |
+| submodules checked out | each submodule is an empty directory |
+| Git LFS files downloaded | each LFS file is its small pointer file |
+| `.gitattributes` applied (`eol=crlf`, filters, `export-ignore`) | not applied: line endings as committed, and files marked `export-ignore` are there too |
+| a file's executable bit | kept (`0755`); other files are `0644` |
+
+The commit's files are capped at **256 MiB** (`GIT2_CISVC_SOURCE_MAX_MB` in [config.md](config.md)). The job of a larger commit fails before its script runs, with `RUNNER_SYSTEM_FAILURE` and the reason in the log. So does a commit with an entry Git itself would not check out: a name with a `..` part, or a file below a symbolic link. Symbolic links may point anywhere; they resolve inside the job's container.
 
 Each job runs in its own container, network and volume, all removed when it ends. Jobs are never privileged and never see the Docker socket.
 

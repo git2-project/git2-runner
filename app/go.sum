@@ -25,6 +25,8 @@ github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeO
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
 github.com/git2-project/git2-codeplane v0.3.0 h1:frQp2PhZY+1rXogvRPPUUQo/3fcHhZ/kjAfEJ5xHZO0=
 github.com/git2-project/git2-codeplane v0.3.0/go.mod h1:J11u8VU6KyePdBv4ZACCxpgtietH5Nu1fnpHjdnG5nQ=
+github.com/git2-project/git2-codeplane v0.4.0 h1:xQ5j9ikxn0/tJ+gbdIXr3jGDmtirOLMSdG9FvCfbL/g=
+github.com/git2-project/git2-codeplane v0.4.0/go.mod h1:J11u8VU6KyePdBv4ZACCxpgtietH5Nu1fnpHjdnG5nQ=
 github.com/go-logr/logr v1.2.2/go.mod h1:jdQByPbusPIv2/zmleS9BjJVeZ6kBagPoEUsqbVz/1A=
 github.com/go-logr/logr v1.4.3 h1:CjnDlHq8ikf6E492q6eKboGOC0T8CDaOvkHCIg8idEI=
 github.com/go-logr/logr v1.4.3/go.mod h1:9T104GzyrTigFIr8wt5mBrctHMim0Nb2HLGrmQ40KvY=

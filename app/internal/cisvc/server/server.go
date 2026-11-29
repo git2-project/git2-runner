@@ -31,6 +31,7 @@ import (
 	"github.com/git2-project/git2-runner/app/internal/cisvc/ratelimit"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/runners"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/secrets"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/source"
 )
 
 // Deps are the domain services behind the gRPC API.
@@ -43,7 +44,12 @@ type Deps struct {
 	// RegisterLimit limits RegisterRunner attempts per client address. May
 	// be nil.
 	RegisterLimit *ratelimit.Limiter
-	Log           *slog.Logger
+	// Source streams a job's commit to its runner (GetJobSource). Nil
+	// answers UNAVAILABLE.
+	Source source.Archiver
+	// SourceMax caps one job's archive, in bytes.
+	SourceMax int64
+	Log       *slog.Logger
 }
 
 // Server is one gRPC server with its health service.
@@ -79,7 +85,7 @@ func NewInternal(d Deps, reflect bool) *Server {
 func NewRunner(d Deps, tlsConfig *tls.Config) *Server {
 	opts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(logUnary(d.Log), recoverUnary(d.Log), authRunner(d.Runners, d.Log)),
-		grpc.ChainStreamInterceptor(logStream(d.Log), recoverStream(d.Log)),
+		grpc.ChainStreamInterceptor(logStream(d.Log), recoverStream(d.Log), authRunnerStream(d.Runners, d.Log)),
 	}
 	if tlsConfig != nil {
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))

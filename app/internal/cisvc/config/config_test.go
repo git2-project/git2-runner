@@ -86,3 +86,30 @@ func TestParseGitSvcAddr(t *testing.T) {
 		t.Errorf("both sources set: %v", err)
 	}
 }
+
+func TestParseSourceMax(t *testing.T) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	base := map[string]string{EnvPostgresDSN: "postgres://x", EnvSecretsKey: base64.StdEncoding.EncodeToString(key)}
+	with := func(v string) map[string]string {
+		m := map[string]string{EnvSourceMaxMB: v}
+		for k, val := range base {
+			m[k] = val
+		}
+		return m
+	}
+
+	cfg, err := parse(lookup(base))
+	if err != nil || cfg.SourceMaxBytes != 256<<20 {
+		t.Errorf("default: %d bytes, %v; want 256 MiB", cfg.SourceMaxBytes, err)
+	}
+	cfg, err = parse(lookup(with("1024")))
+	if err != nil || cfg.SourceMaxBytes != 1<<30 {
+		t.Errorf("1024: %d bytes, %v; want 1 GiB", cfg.SourceMaxBytes, err)
+	}
+	for _, bad := range []string{"0", "-5", "10241", "1.5", "lots"} {
+		if _, err := parse(lookup(with(bad))); err == nil || !strings.Contains(err.Error(), EnvSourceMaxMB) {
+			t.Errorf("%q: err = %v, want one naming %s", bad, err, EnvSourceMaxMB)
+		}
+	}
+}

@@ -103,11 +103,16 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	hub := notify.New(rdb, log)
 	go hub.Run(ctx)
 
-	var src source.Source = source.Unavailable{}
+	// src reads .git2-ci.yml for pipelines and whole commits for job
+	// workspaces (GetJobSource).
+	var src interface {
+		source.Source
+		source.Archiver
+	} = source.Unavailable{}
 	switch {
 	case cfg.DevConfigDir != "":
 		src = source.Dir{Root: cfg.DevConfigDir}
-		log.Warn("dev mode: reading .git2-ci.yml from a local directory", slog.String("dir", cfg.DevConfigDir))
+		log.Warn("dev mode: reading .git2-ci.yml and job files from a local directory", slog.String("dir", cfg.DevConfigDir))
 	case cfg.GitSvcAddr != "":
 		// git-svc is reached on the instance network, like the gateway
 		// reaches it. The connection is lazy: git-svc being down only
@@ -135,6 +140,8 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		Secrets:       secretSvc,
 		Inbox:         inboxSvc,
 		RegisterLimit: ratelimit.New(rdb, "register", 10, time.Minute),
+		Source:        src,
+		SourceMax:     cfg.SourceMaxBytes,
 		Log:           log,
 	}
 	var tlsConfig *tls.Config

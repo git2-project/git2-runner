@@ -1,7 +1,9 @@
 // Package docker runs jobs in containers through the Docker Engine API.
 //
 // Each job gets its own container, bridge network and workspace volume,
-// all removed when the job ends. Containers are never privileged, never
+// all removed when the job ends. The commit's files are copied into the
+// volume through the API before the script starts, owned by the image's
+// user. Containers are never privileged, never
 // see the Docker socket, run with no-new-privileges and with memory, CPU
 // and process limits (plan §5, R-05). Environment variables, secrets
 // included, travel in the API request: never on a command line or disk.
@@ -149,6 +151,19 @@ func (e *Executor) Run(ctx context.Context, spec runner.Spec, out io.Writer) run
 		_, err := e.cli.ContainerRemove(c, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		return err
 	})
+
+	if spec.Source != nil {
+		if err := e.copySource(ctx, created.ID, spec.Source); err != nil {
+			var bad *badEntryError
+			if !errors.As(err, &bad) {
+				return systemFailure("copy the commit's files into the job container", err)
+			}
+			// The commit's fault, not the host's; v0 has no failure reason
+			// of its own for it, so the log says what is wrong.
+			fmt.Fprintf(out, "\x1b[31;1mERROR: the commit's files cannot be put in %s: %s.\x1b[0m\n", workdir, bad.Error())
+			return runner.Result{ExitCode: -1, Failure: civ1.JobFailureReason_JOB_FAILURE_REASON_RUNNER_SYSTEM_FAILURE}
+		}
+	}
 
 	attached, err := e.cli.ContainerAttach(ctx, created.ID, client.ContainerAttachOptions{Stream: true, Stdout: true, Stderr: true})
 	if err != nil {
