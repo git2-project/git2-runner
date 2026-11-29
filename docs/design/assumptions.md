@@ -53,6 +53,7 @@ Weeks: W1 starts 26 Oct 2026, W2 2 Nov, W3 9 Nov, W4 16 Nov, W5 23 Nov, W6 30 No
 **Later:** the runner clones over HTTPS with a short-lived, read-only job token for that one repository. That needs the gateway and auth-svc to accept such tokens.
 **If wrong:** we need the job token path in v0, which involves three lanes.
 **Confirmed on 2026-11-18:** `CommitService.GetArchive(repository_id, ref)` (git2-codeplane `v0.4.0`, PR 18, codeplane ADR 0016) streams the commit as a tar, with the files exactly as committed and no `.git`. We checked that Docker's copy into a container never writes outside the target: it refuses a root-level `..` entry or a symlink pointing outside, and then the whole copy fails. Our #19 must turn that failure into a clear job error.
+**Built on 2026-11-29** (#19): ci-svc calls `GetArchive` with the pipeline's commit, checks the archived SHA, caps the size, and streams it to the runner over `RunnerService.GetJobSource`. The runner keeps an archive only when the stream ended `OK`, checks every entry itself (no `..` part, nothing below a symlink, only files, directories and symlinks), and copies it into the job's volume with `CopyToContainer`, owned by the image's user.
 
 ### A-05 · The CI secrets key is in every backup
 

@@ -37,12 +37,37 @@ import (
 	"github.com/git2-project/git2-runner/app/internal/cisvc/testdb"
 )
 
-// fakeSource serves one .git2-ci.yml, or one error, per repository.
+// fakeSource serves one .git2-ci.yml, or one error, per repository, and
+// one archive per repository for GetJobSource.
 type fakeSource struct {
-	mu    sync.Mutex
-	files map[uuid.UUID][]byte
-	errs  map[uuid.UUID]error
-	tags  map[string]string // annotated tag object → its commit
+	mu       sync.Mutex
+	files    map[uuid.UUID][]byte
+	errs     map[uuid.UUID]error
+	tags     map[string]string // annotated tag object → its commit
+	archives map[uuid.UUID][]byte
+	archived map[uuid.UUID]string // the commit each repository was last archived at
+}
+
+// setArchive gives repo an archive for GetJobSource.
+func (f *fakeSource) setArchive(repo uuid.UUID, tar []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.archives == nil {
+		f.archives = map[uuid.UUID][]byte{}
+	}
+	f.archives[repo] = tar
+}
+
+// Archive implements source.Archiver like source.Static, per repository.
+func (f *fakeSource) Archive(ctx context.Context, repo uuid.UUID, sha string, limit int64, send func([]byte) error) error {
+	f.mu.Lock()
+	if f.archived == nil {
+		f.archived = map[uuid.UUID]string{}
+	}
+	f.archived[repo] = sha
+	tar := f.archives[repo]
+	f.mu.Unlock()
+	return source.Static{Tar: tar}.Archive(ctx, repo, sha, limit, send)
 }
 
 func (f *fakeSource) setErr(repo uuid.UUID, err error) {
@@ -105,6 +130,9 @@ type env struct {
 	tag string
 }
 
+// testSourceMax is GetJobSource's limit in the tests.
+const testSourceMax = 200 << 10
+
 var testOptions = pipeline.Options{
 	Lease:      time.Second,
 	LongPoll:   500 * time.Millisecond,
@@ -132,7 +160,10 @@ func newEnv(t *testing.T, mode testdb.Mode) *env {
 	hub := notify.New(nil, log)
 	pipelines := pipeline.NewService(pool, src, secretSvc, hub, log, testOptions)
 	inboxSvc := inbox.NewService(pool, pipelines, hub, log, testInboxOptions)
-	deps := Deps{Pipelines: pipelines, Runners: runners.NewService(pool), Secrets: secretSvc, Inbox: inboxSvc, Log: log}
+	deps := Deps{
+		Pipelines: pipelines, Runners: runners.NewService(pool), Secrets: secretSvc, Inbox: inboxSvc,
+		Source: src, SourceMax: testSourceMax, Log: log,
+	}
 
 	e := &env{pool: pool, src: src, pipelines: pipelines, inbox: inboxSvc, tag: "t-" + randHex(6)}
 	e.internal = serve(t, NewInternal(deps, false))

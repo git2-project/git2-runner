@@ -21,6 +21,7 @@ import (
 
 // testTimings make the agent fast enough for unit tests.
 var testTimings = timings{
+	source:     time.Second,
 	request:    time.Second,
 	heartbeat:  5 * time.Millisecond,
 	call:       time.Second,
@@ -73,6 +74,10 @@ type fakeCI struct {
 	appendStall func(n int) bool
 	// maxLog is the size at which the log is truncated; 0 means never.
 	maxLog int
+	// source answers GetJobSource call n (from 1): the pieces to send, then
+	// the error that ends the stream (nil for a clean end). Unset, the
+	// stream ends at once, cleanly.
+	source func(n int) ([][]byte, error)
 
 	mu         sync.Mutex
 	requests   int
@@ -80,6 +85,7 @@ type fakeCI struct {
 	samples    []*civ1.ContainerStats // the sample sent with each heartbeat
 	beatHealth []*civ1.RunnerHealth   // the health sent with each heartbeat
 	beats      int
+	sources    int
 	finals     []finalCall
 	appends    []appendCall
 	log        []byte
@@ -180,6 +186,47 @@ func (f *fakeCI) AppendLog(ctx context.Context, in *civ1.AppendLogRequest, _ ...
 	}
 	call.ok, call.size = true, int64(len(f.log))
 	return &civ1.AppendLogResponse{Size: call.size, Truncated: f.truncated}, nil
+}
+
+func (f *fakeCI) GetJobSource(ctx context.Context, in *civ1.GetJobSourceRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[civ1.GetJobSourceResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if in.GetJobId() != testJobID {
+		f.t.Errorf("GetJobSource for job %q, want %q", in.GetJobId(), testJobID)
+	}
+	f.sources++
+	var pieces [][]byte
+	var end error
+	if f.source != nil {
+		pieces, end = f.source(f.sources)
+	}
+	return &fakeSourceStream{ctx: ctx, pieces: pieces, end: end}, nil
+}
+
+// fakeSourceStream is one GetJobSource stream of fakeCI.
+type fakeSourceStream struct {
+	grpc.ClientStream // unused: the agent only calls Recv
+	ctx               context.Context
+	pieces            [][]byte
+	end               error
+}
+
+func (s *fakeSourceStream) Recv() (*civ1.GetJobSourceResponse, error) {
+	if err := s.ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	if len(s.pieces) > 0 {
+		p := s.pieces[0]
+		s.pieces = s.pieces[1:]
+		return &civ1.GetJobSourceResponse{Data: p}, nil
+	}
+	if s.end != nil {
+		return nil, s.end
+	}
+	return nil, io.EOF
 }
 
 // store appends data at offset the way ci-svc does; f.mu is held.

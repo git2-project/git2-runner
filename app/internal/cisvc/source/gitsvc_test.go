@@ -37,7 +37,7 @@ func (f *fakeCommits) GetBlob(ctx context.Context, in *gitv1.GetBlobRequest) (*g
 }
 
 // dialFake serves f over an in-memory connection and returns a client.
-func dialFake(t *testing.T, f *fakeCommits) gitv1.CommitServiceClient {
+func dialFake(t *testing.T, f gitv1.CommitServiceServer) gitv1.CommitServiceClient {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	srv := grpc.NewServer()

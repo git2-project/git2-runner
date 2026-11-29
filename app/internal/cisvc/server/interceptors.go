@@ -173,6 +173,31 @@ func authRunner(rs *runners.Service, log *slog.Logger) grpc.UnaryServerIntercept
 	}
 }
 
+// authRunnerStream is authRunner for RunnerService's streaming calls
+// (GetJobSource). RunnerService has no streaming call without a token.
+func authRunnerStream(rs *runners.Service, log *slog.Logger) grpc.StreamServerInterceptor {
+	prefix := "/" + civ1.RunnerService_ServiceDesc.ServiceName + "/"
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		if !strings.HasPrefix(info.FullMethod, prefix) {
+			return handler(srv, ss)
+		}
+		ctx := ss.Context()
+		r, err := rs.Authenticate(ctx, bearerToken(ctx))
+		if err != nil {
+			return toStatus(ctx, log, err)
+		}
+		return handler(srv, &authedStream{ServerStream: ss, ctx: context.WithValue(ctx, runnerKey{}, r)})
+	}
+}
+
+// authedStream is a ServerStream whose context holds the runner.
+type authedStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s *authedStream) Context() context.Context { return s.ctx }
+
 // bearerToken returns the token of an "authorization: Bearer <token>"
 // header, or "".
 func bearerToken(ctx context.Context) string {

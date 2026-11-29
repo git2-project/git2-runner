@@ -23,6 +23,7 @@ type timings struct {
 	maxBackoff time.Duration // longest wait after failed calls
 	logFlush   time.Duration // how long the rest of a log may take to send when the job ends
 	flushEvery time.Duration // between two batches of log
+	source     time.Duration // deadline of one GetJobSource download
 }
 
 // defaultTimings are the production values. The heartbeat must come well
@@ -35,6 +36,7 @@ var defaultTimings = timings{
 	maxBackoff: 30 * time.Second,
 	logFlush:   30 * time.Second,
 	flushEvery: 500 * time.Millisecond,
+	source:     10 * time.Minute,
 }
 
 // reportAttempts is how often the final status is sent before giving up.
@@ -138,9 +140,25 @@ func (a *Agent) RunJob(ctx context.Context, job *civ1.JobAssignment) {
 		a.heartbeat(runCtx, job.GetJobId(), cancel)
 	}()
 
-	res := a.Executor.Run(runCtx, Spec{
-		JobID: job.GetJobId(), Image: job.GetImage(), Script: BuildScript(job.GetScript()), Env: env,
-	}, out)
+	// The files come while heartbeats already run: GetJobSource does not
+	// extend the lease.
+	var res Result
+	src, failed := a.fetchSource(runCtx, log, job.GetJobId(), out)
+	switch {
+	case failed != nil:
+		res = *failed
+	case runCtx.Err() != nil:
+		res = Result{ExitCode: -1}
+	default:
+		spec := Spec{JobID: job.GetJobId(), Image: job.GetImage(), Script: BuildScript(job.GetScript()), Env: env}
+		if src != nil {
+			spec.Source = src
+		}
+		res = a.Executor.Run(runCtx, spec, out)
+		if src != nil {
+			removeSource(src)
+		}
+	}
 	cause := context.Cause(jobCtx)
 	timedOut := errors.Is(runCtx.Err(), context.DeadlineExceeded) && cause == nil
 	cancelTimeout()

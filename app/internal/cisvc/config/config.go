@@ -32,6 +32,7 @@ const (
 	EnvDev              = "GIT2_CISVC_DEV"
 	EnvDevConfigDir     = "GIT2_CISVC_DEV_CONFIG_DIR"
 	EnvLogLevel         = "GIT2_CISVC_LOG_LEVEL"
+	EnvSourceMaxMB      = "GIT2_CISVC_SOURCE_MAX_MB"
 
 	// EnvGitSvcAddr has the same name as in git2's gateway, so one
 	// Compose value serves both.
@@ -43,6 +44,10 @@ const (
 	DefaultGRPCAddr         = ":9090"
 	DefaultRunnerAddr       = ":9091"
 	DefaultPostgresMaxConns = 10
+	// DefaultSourceMaxMB caps the archive of a job's commit (GetJobSource).
+	DefaultSourceMaxMB = 256
+	// maxSourceMB is the largest value EnvSourceMaxMB accepts (10 GiB).
+	maxSourceMB = 10240
 )
 
 // Config is the validated runtime configuration of ci-svc. PostgresDSN,
@@ -72,7 +77,10 @@ type Config struct {
 	// .git2-ci.yml at a pushed commit. Empty: pushes cannot start
 	// pipelines (except with DevConfigDir).
 	GitSvcAddr string
-	LogLevel   slog.Level
+	// SourceMaxBytes caps the archive of a job's commit that ci-svc
+	// streams to a runner. A larger commit fails its job.
+	SourceMaxBytes int64
+	LogLevel       slog.Level
 }
 
 // Load reads and validates the configuration from the process environment.
@@ -88,6 +96,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		GRPCAddr:         DefaultGRPCAddr,
 		RunnerAddr:       DefaultRunnerAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
+		SourceMaxBytes:   DefaultSourceMaxMB << 20,
 		LogLevel:         slog.LevelInfo,
 	}
 	get := func(name string) string {
@@ -165,6 +174,15 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		}
 		if cfg.DevConfigDir != "" {
 			errs = append(errs, fmt.Errorf("%s and %s: set only one; both say where .git2-ci.yml comes from", EnvGitSvcAddr, EnvDevConfigDir))
+		}
+	}
+
+	if v := get(EnvSourceMaxMB); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 || n > maxSourceMB {
+			errs = append(errs, fmt.Errorf("%s: must be a number of MiB from 1 to %d, got %q", EnvSourceMaxMB, maxSourceMB, v))
+		} else {
+			cfg.SourceMaxBytes = n << 20
 		}
 	}
 

@@ -23,6 +23,7 @@ const (
 	RunnerService_RequestJob_FullMethodName     = "/ci.v1.RunnerService/RequestJob"
 	RunnerService_UpdateJob_FullMethodName      = "/ci.v1.RunnerService/UpdateJob"
 	RunnerService_AppendLog_FullMethodName      = "/ci.v1.RunnerService/AppendLog"
+	RunnerService_GetJobSource_FullMethodName   = "/ci.v1.RunnerService/GetJobSource"
 )
 
 // RunnerServiceClient is the client API for RunnerService service.
@@ -42,10 +43,12 @@ const (
 //     the returned runner token in the runner's config file.
 //  2. Call RequestJob in a loop. It waits up to about 30 seconds and
 //     returns a job or nothing.
-//  3. While a job runs, call AppendLog with new output, and UpdateJob with
+//  3. Before the script starts, call GetJobSource and put the commit's
+//     files in the job's working directory.
+//  4. While a job runs, call AppendLog with new output, and UpdateJob with
 //     status RUNNING every 15 seconds as a heartbeat. A job whose runner
 //     stops sending heartbeats for 60 seconds fails as RUNNER_LOST.
-//  4. Finish with UpdateJob and status SUCCESS or FAILED.
+//  5. Finish with UpdateJob and status SUCCESS or FAILED.
 type RunnerServiceClient interface {
 	// RegisterRunner trades a one-time registration token for a runner ID
 	// and a runner token. The runner token is returned only here; ci-svc
@@ -96,6 +99,35 @@ type RunnerServiceClient interface {
 	//   - NOT_FOUND: this runner is not running a job with this ID.
 	//   - FAILED_PRECONDITION: the job already finished.
 	AppendLog(ctx context.Context, in *AppendLogRequest, opts ...grpc.CallOption) (*AppendLogResponse, error)
+	// GetJobSource streams the files of a running job's commit as a tar
+	// archive. The runner puts them in the job's working directory before
+	// the script starts. ci-svc reads them from git-svc (assumption A-04):
+	// runners never talk to git-svc.
+	//
+	// The archive is git-svc's CommitService.GetArchive: the files exactly
+	// as committed, at the archive's root, without a .git directory.
+	// Submodules are empty directories and Git LFS files are pointers. It is
+	// what users pushed, so an entry may be named ".." and a symlink may
+	// point anywhere: extract it only with a tool that never writes outside
+	// the target directory.
+	//
+	// The archive is complete only when the stream ends without an error. A
+	// tar cut between two files still reads as a whole archive, so discard
+	// what was received when the stream fails, and ask again for a
+	// retryable code. The call does not extend the job's lease: keep
+	// sending heartbeats while it runs.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: job_id is not a UUID.
+	//   - NOT_FOUND: this runner is not running a job with this ID.
+	//   - FAILED_PRECONDITION: the job already finished, or its commit is no
+	//     longer in its repository.
+	//   - RESOURCE_EXHAUSTED: the archive is larger than ci-svc's limit
+	//     (GIT2_CISVC_SOURCE_MAX_MB). Fail the job; asking again gives the
+	//     same answer.
+	//   - UNAVAILABLE: git-svc could not be reached, or its stream failed.
+	//     Ask again.
+	GetJobSource(ctx context.Context, in *GetJobSourceRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetJobSourceResponse], error)
 }
 
 type runnerServiceClient struct {
@@ -146,6 +178,25 @@ func (c *runnerServiceClient) AppendLog(ctx context.Context, in *AppendLogReques
 	return out, nil
 }
 
+func (c *runnerServiceClient) GetJobSource(ctx context.Context, in *GetJobSourceRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetJobSourceResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[0], RunnerService_GetJobSource_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GetJobSourceRequest, GetJobSourceResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_GetJobSourceClient = grpc.ServerStreamingClient[GetJobSourceResponse]
+
 // RunnerServiceServer is the server API for RunnerService service.
 // All implementations must embed UnimplementedRunnerServiceServer
 // for forward compatibility.
@@ -163,10 +214,12 @@ func (c *runnerServiceClient) AppendLog(ctx context.Context, in *AppendLogReques
 //     the returned runner token in the runner's config file.
 //  2. Call RequestJob in a loop. It waits up to about 30 seconds and
 //     returns a job or nothing.
-//  3. While a job runs, call AppendLog with new output, and UpdateJob with
+//  3. Before the script starts, call GetJobSource and put the commit's
+//     files in the job's working directory.
+//  4. While a job runs, call AppendLog with new output, and UpdateJob with
 //     status RUNNING every 15 seconds as a heartbeat. A job whose runner
 //     stops sending heartbeats for 60 seconds fails as RUNNER_LOST.
-//  4. Finish with UpdateJob and status SUCCESS or FAILED.
+//  5. Finish with UpdateJob and status SUCCESS or FAILED.
 type RunnerServiceServer interface {
 	// RegisterRunner trades a one-time registration token for a runner ID
 	// and a runner token. The runner token is returned only here; ci-svc
@@ -217,6 +270,35 @@ type RunnerServiceServer interface {
 	//   - NOT_FOUND: this runner is not running a job with this ID.
 	//   - FAILED_PRECONDITION: the job already finished.
 	AppendLog(context.Context, *AppendLogRequest) (*AppendLogResponse, error)
+	// GetJobSource streams the files of a running job's commit as a tar
+	// archive. The runner puts them in the job's working directory before
+	// the script starts. ci-svc reads them from git-svc (assumption A-04):
+	// runners never talk to git-svc.
+	//
+	// The archive is git-svc's CommitService.GetArchive: the files exactly
+	// as committed, at the archive's root, without a .git directory.
+	// Submodules are empty directories and Git LFS files are pointers. It is
+	// what users pushed, so an entry may be named ".." and a symlink may
+	// point anywhere: extract it only with a tool that never writes outside
+	// the target directory.
+	//
+	// The archive is complete only when the stream ends without an error. A
+	// tar cut between two files still reads as a whole archive, so discard
+	// what was received when the stream fails, and ask again for a
+	// retryable code. The call does not extend the job's lease: keep
+	// sending heartbeats while it runs.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: job_id is not a UUID.
+	//   - NOT_FOUND: this runner is not running a job with this ID.
+	//   - FAILED_PRECONDITION: the job already finished, or its commit is no
+	//     longer in its repository.
+	//   - RESOURCE_EXHAUSTED: the archive is larger than ci-svc's limit
+	//     (GIT2_CISVC_SOURCE_MAX_MB). Fail the job; asking again gives the
+	//     same answer.
+	//   - UNAVAILABLE: git-svc could not be reached, or its stream failed.
+	//     Ask again.
+	GetJobSource(*GetJobSourceRequest, grpc.ServerStreamingServer[GetJobSourceResponse]) error
 	mustEmbedUnimplementedRunnerServiceServer()
 }
 
@@ -238,6 +320,9 @@ func (UnimplementedRunnerServiceServer) UpdateJob(context.Context, *UpdateJobReq
 }
 func (UnimplementedRunnerServiceServer) AppendLog(context.Context, *AppendLogRequest) (*AppendLogResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AppendLog not implemented")
+}
+func (UnimplementedRunnerServiceServer) GetJobSource(*GetJobSourceRequest, grpc.ServerStreamingServer[GetJobSourceResponse]) error {
+	return status.Error(codes.Unimplemented, "method GetJobSource not implemented")
 }
 func (UnimplementedRunnerServiceServer) mustEmbedUnimplementedRunnerServiceServer() {}
 func (UnimplementedRunnerServiceServer) testEmbeddedByValue()                       {}
@@ -332,6 +417,17 @@ func _RunnerService_AppendLog_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RunnerService_GetJobSource_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(GetJobSourceRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(RunnerServiceServer).GetJobSource(m, &grpc.GenericServerStream[GetJobSourceRequest, GetJobSourceResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_GetJobSourceServer = grpc.ServerStreamingServer[GetJobSourceResponse]
+
 // RunnerService_ServiceDesc is the grpc.ServiceDesc for RunnerService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -356,6 +452,12 @@ var RunnerService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _RunnerService_AppendLog_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "GetJobSource",
+			Handler:       _RunnerService_GetJobSource_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "ci/v1/runner.proto",
 }

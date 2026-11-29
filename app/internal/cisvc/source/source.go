@@ -1,8 +1,10 @@
-// Package source reads .git2-ci.yml from a repository at a commit.
+// Package source reads a repository at a commit: its .git2-ci.yml, and
+// all its files as a tar archive for a job's workspace.
 //
 // In production the source is GitSvc, which asks git-svc's
-// CommitService.GetBlob (assumption A-03). Without a git-svc address ci-svc
-// runs with Unavailable, and in development it can use Dir.
+// CommitService.GetBlob (assumption A-03) and GetArchive (A-04). Without a
+// git-svc address ci-svc runs with Unavailable, and in development it can
+// use Dir.
 package source
 
 import (
@@ -70,10 +72,12 @@ func (d Dir) ReadCIFile(_ context.Context, repositoryID uuid.UUID, commitSHA str
 	return File{Content: b, CommitSHA: commitSHA}, nil
 }
 
-// Static is a source for tests: one file for every repository and commit.
-// A nil Content means "no file".
+// Static is a source for tests: one file and one archive for every
+// repository and commit. A nil Content means "no file", and a nil Tar
+// means "no commit".
 type Static struct {
 	Content []byte
+	Tar     []byte
 }
 
 // ReadCIFile implements Source.

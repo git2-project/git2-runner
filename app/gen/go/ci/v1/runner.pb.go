@@ -739,6 +739,98 @@ func (x *AppendLogResponse) GetTruncated() bool {
 	return false
 }
 
+// GetJobSourceRequest is the input of GetJobSource.
+type GetJobSourceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the job. Required.
+	JobId         string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetJobSourceRequest) Reset() {
+	*x = GetJobSourceRequest{}
+	mi := &file_ci_v1_runner_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetJobSourceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetJobSourceRequest) ProtoMessage() {}
+
+func (x *GetJobSourceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ci_v1_runner_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetJobSourceRequest.ProtoReflect.Descriptor instead.
+func (*GetJobSourceRequest) Descriptor() ([]byte, []int) {
+	return file_ci_v1_runner_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetJobSourceRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+// GetJobSourceResponse is one message of GetJobSource's stream.
+type GetJobSourceResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The next piece of the tar archive, at most 64 KiB.
+	Data          []byte `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetJobSourceResponse) Reset() {
+	*x = GetJobSourceResponse{}
+	mi := &file_ci_v1_runner_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetJobSourceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetJobSourceResponse) ProtoMessage() {}
+
+func (x *GetJobSourceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ci_v1_runner_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetJobSourceResponse.ProtoReflect.Descriptor instead.
+func (*GetJobSourceResponse) Descriptor() ([]byte, []int) {
+	return file_ci_v1_runner_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GetJobSourceResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 var File_ci_v1_runner_proto protoreflect.FileDescriptor
 
 const file_ci_v1_runner_proto_rawDesc = "" +
@@ -794,13 +886,18 @@ const file_ci_v1_runner_proto_rawDesc = "" +
 	"\x04data\x18\x03 \x01(\fR\x04data\"E\n" +
 	"\x11AppendLogResponse\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x03R\x04size\x12\x1c\n" +
-	"\ttruncated\x18\x02 \x01(\bR\ttruncated2\xa1\x02\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\",\n" +
+	"\x13GetJobSourceRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"*\n" +
+	"\x14GetJobSourceResponse\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data2\xec\x02\n" +
 	"\rRunnerService\x12M\n" +
 	"\x0eRegisterRunner\x12\x1c.ci.v1.RegisterRunnerRequest\x1a\x1d.ci.v1.RegisterRunnerResponse\x12A\n" +
 	"\n" +
 	"RequestJob\x12\x18.ci.v1.RequestJobRequest\x1a\x19.ci.v1.RequestJobResponse\x12>\n" +
 	"\tUpdateJob\x12\x17.ci.v1.UpdateJobRequest\x1a\x18.ci.v1.UpdateJobResponse\x12>\n" +
-	"\tAppendLog\x12\x17.ci.v1.AppendLogRequest\x1a\x18.ci.v1.AppendLogResponseB\x88\x01\n" +
+	"\tAppendLog\x12\x17.ci.v1.AppendLogRequest\x1a\x18.ci.v1.AppendLogResponse\x12I\n" +
+	"\fGetJobSource\x12\x1a.ci.v1.GetJobSourceRequest\x1a\x1b.ci.v1.GetJobSourceResponse0\x01B\x88\x01\n" +
 	"\tcom.ci.v1B\vRunnerProtoP\x01Z9github.com/git2-project/git2-runner/app/gen/go/ci/v1;civ1\xa2\x02\x03CXX\xaa\x02\x05Ci.V1\xca\x02\x05Ci\\V1\xe2\x02\x11Ci\\V1\\GPBMetadata\xea\x02\x06Ci::V1b\x06proto3"
 
 var (
@@ -815,7 +912,7 @@ func file_ci_v1_runner_proto_rawDescGZIP() []byte {
 	return file_ci_v1_runner_proto_rawDescData
 }
 
-var file_ci_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_ci_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_ci_v1_runner_proto_goTypes = []any{
 	(*RegisterRunnerRequest)(nil),  // 0: ci.v1.RegisterRunnerRequest
 	(*RegisterRunnerResponse)(nil), // 1: ci.v1.RegisterRunnerResponse
@@ -827,31 +924,35 @@ var file_ci_v1_runner_proto_goTypes = []any{
 	(*UpdateJobResponse)(nil),      // 7: ci.v1.UpdateJobResponse
 	(*AppendLogRequest)(nil),       // 8: ci.v1.AppendLogRequest
 	(*AppendLogResponse)(nil),      // 9: ci.v1.AppendLogResponse
-	(*RunnerHealth)(nil),           // 10: ci.v1.RunnerHealth
-	(*durationpb.Duration)(nil),    // 11: google.protobuf.Duration
-	(JobStatus)(0),                 // 12: ci.v1.JobStatus
-	(JobFailureReason)(0),          // 13: ci.v1.JobFailureReason
-	(*ContainerStats)(nil),         // 14: ci.v1.ContainerStats
+	(*GetJobSourceRequest)(nil),    // 10: ci.v1.GetJobSourceRequest
+	(*GetJobSourceResponse)(nil),   // 11: ci.v1.GetJobSourceResponse
+	(*RunnerHealth)(nil),           // 12: ci.v1.RunnerHealth
+	(*durationpb.Duration)(nil),    // 13: google.protobuf.Duration
+	(JobStatus)(0),                 // 14: ci.v1.JobStatus
+	(JobFailureReason)(0),          // 15: ci.v1.JobFailureReason
+	(*ContainerStats)(nil),         // 16: ci.v1.ContainerStats
 }
 var file_ci_v1_runner_proto_depIdxs = []int32{
-	10, // 0: ci.v1.RequestJobRequest.health:type_name -> ci.v1.RunnerHealth
+	12, // 0: ci.v1.RequestJobRequest.health:type_name -> ci.v1.RunnerHealth
 	4,  // 1: ci.v1.RequestJobResponse.job:type_name -> ci.v1.JobAssignment
 	5,  // 2: ci.v1.JobAssignment.variables:type_name -> ci.v1.JobVariable
-	11, // 3: ci.v1.JobAssignment.timeout:type_name -> google.protobuf.Duration
-	12, // 4: ci.v1.UpdateJobRequest.status:type_name -> ci.v1.JobStatus
-	13, // 5: ci.v1.UpdateJobRequest.failure_reason:type_name -> ci.v1.JobFailureReason
-	14, // 6: ci.v1.UpdateJobRequest.container:type_name -> ci.v1.ContainerStats
-	10, // 7: ci.v1.UpdateJobRequest.health:type_name -> ci.v1.RunnerHealth
+	13, // 3: ci.v1.JobAssignment.timeout:type_name -> google.protobuf.Duration
+	14, // 4: ci.v1.UpdateJobRequest.status:type_name -> ci.v1.JobStatus
+	15, // 5: ci.v1.UpdateJobRequest.failure_reason:type_name -> ci.v1.JobFailureReason
+	16, // 6: ci.v1.UpdateJobRequest.container:type_name -> ci.v1.ContainerStats
+	12, // 7: ci.v1.UpdateJobRequest.health:type_name -> ci.v1.RunnerHealth
 	0,  // 8: ci.v1.RunnerService.RegisterRunner:input_type -> ci.v1.RegisterRunnerRequest
 	2,  // 9: ci.v1.RunnerService.RequestJob:input_type -> ci.v1.RequestJobRequest
 	6,  // 10: ci.v1.RunnerService.UpdateJob:input_type -> ci.v1.UpdateJobRequest
 	8,  // 11: ci.v1.RunnerService.AppendLog:input_type -> ci.v1.AppendLogRequest
-	1,  // 12: ci.v1.RunnerService.RegisterRunner:output_type -> ci.v1.RegisterRunnerResponse
-	3,  // 13: ci.v1.RunnerService.RequestJob:output_type -> ci.v1.RequestJobResponse
-	7,  // 14: ci.v1.RunnerService.UpdateJob:output_type -> ci.v1.UpdateJobResponse
-	9,  // 15: ci.v1.RunnerService.AppendLog:output_type -> ci.v1.AppendLogResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
+	10, // 12: ci.v1.RunnerService.GetJobSource:input_type -> ci.v1.GetJobSourceRequest
+	1,  // 13: ci.v1.RunnerService.RegisterRunner:output_type -> ci.v1.RegisterRunnerResponse
+	3,  // 14: ci.v1.RunnerService.RequestJob:output_type -> ci.v1.RequestJobResponse
+	7,  // 15: ci.v1.RunnerService.UpdateJob:output_type -> ci.v1.UpdateJobResponse
+	9,  // 16: ci.v1.RunnerService.AppendLog:output_type -> ci.v1.AppendLogResponse
+	11, // 17: ci.v1.RunnerService.GetJobSource:output_type -> ci.v1.GetJobSourceResponse
+	13, // [13:18] is the sub-list for method output_type
+	8,  // [8:13] is the sub-list for method input_type
 	8,  // [8:8] is the sub-list for extension type_name
 	8,  // [8:8] is the sub-list for extension extendee
 	0,  // [0:8] is the sub-list for field type_name
@@ -871,7 +972,7 @@ func file_ci_v1_runner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ci_v1_runner_proto_rawDesc), len(file_ci_v1_runner_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
