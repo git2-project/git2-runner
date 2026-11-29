@@ -37,7 +37,7 @@ var requiredTables = []string{
 }
 
 // requiredColumns are the columns that later migrations added, per table:
-// 006 (attempts for RetryJob) and 008 (runner health, container use).
+// 006 (attempts for RetryJob) and 007 (runner health, container use).
 var requiredColumns = map[string][]string{
 	"jobs":    {"attempt", "retry_of", "idempotency_key", "triggered_by", "container_stats", "container_stats_at"},
 	"runners": {"health", "health_at"},
