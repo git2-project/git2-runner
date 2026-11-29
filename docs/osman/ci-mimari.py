@@ -552,7 +552,7 @@ def tbl(x, y, w, name, cols, new=()):
         cy = y + 24 + 17 * i + 13
         rows.append(f'<text class="mono" x="{x + 10}" y="{cy}">{E(c)}</text>')
         if c in new:
-            rows.append(f'<text class="new" x="{x + w - 8}" y="{cy}" text-anchor="end">yeni · 008</text>')
+            rows.append(f'<text class="new" x="{x + w - 8}" y="{cy}" text-anchor="end">yeni · 007</text>')
     return "".join(rows)
 
 
@@ -583,7 +583,7 @@ def postgres_html():
     parts.append('<text class="small" x="248" y="180">her iş, onu koşturan runner\'a bağlı</text>')
     parts.append('<text class="small" x="756" y="246">kuyruk = jobs tablosundaki</text><text class="small" x="756" y="262">pending satırlar</text>')
     parts.append("</svg>")
-    er = f'<figure class="fig"><div class="card">{"".join(parts)}</div><figcaption>Oklar &laquo;bu satır şuna ait&raquo; demek. &laquo;yeni · 008&raquo; olan sütunlar izleme için eklendi (PR #52).</figcaption></figure>'
+    er = f'<figure class="fig"><div class="card">{"".join(parts)}</div><figcaption>Oklar &laquo;bu satır şuna ait&raquo; demek. &laquo;yeni · 007&raquo; olan sütunlar izleme için eklendi (PR #52).</figcaption></figure>'
 
     # SKIP LOCKED race
     race = ['<svg viewBox="0 0 760 210" role="img" class="dg" aria-label="İki runner aynı anda iş ister; A ilk işi kilitler, B kilitli satırı atlayıp ikinci işi alır.">']
@@ -884,7 +884,7 @@ def modes_html():
 def roadmap_html():
     items = [
         ("st-pr", "onaylı · merge bekliyor", "Push → pipeline", "PR #49 (adım 2–5) ve çöken runner temizliği PR #50. Senin merge tıklamanı bekliyor."),
-        ("st-rev", "incelemede", "İzleme", "PR #52: runner sağlığı, şu an koşan işler, pano sayıları. Migration 008: git2 #53 (Ceyda). Konsol ekranları: git2 #54 (Beste)."),
+        ("st-rev", "incelemede", "İzleme", "PR #52: runner sağlığı, şu an koşan işler, pano sayıları. Migration 007: git2 #53 (Ceyda). Konsol ekranları: git2 #54 (Beste)."),
         ("st-plan", "sıradaki", "İş kaynağı (#19)", "Bugün işler boş bir <code>/workspace</code> ile başlıyor. <code>GetArchive</code> ile commit'in dosyaları konteynere kopyalanacak (codeplane v0.4.0 hazır)."),
         ("st-plan", "planlanan", "Kendi relay'imiz (#48)", "ci-svc'nin olayları dash-api'ye gidecek: merge isteğindeki ✓ / ✗ için (M3, 11 Ara)."),
         ("st-plan", "planlanan", "Artifact'lar (#21)", "İşin ürettiği dosyalar ve tamamlanan loglar bucket'ta (<code>ci/</code> öneki)."),
