@@ -5,18 +5,20 @@
 
 Each block below replaces or adds one part of the draft; the heading says where. Every block starts with `<!-- CI -->`, as Git core's do. Text in the draft that is not listed here stays as it is.
 
+> **Beste's editor draft (29 Nov, version 2.0)** has its own 5.1.3, 5.2 and 5.3.4, where our process is **5** and our store is **D4**. Use those, with the corrections we sent her. The 5.x blocks below stay only as the reference those corrections were checked against. The blocks for Sections 2 and 3 apply to her draft unchanged.
+
 **Words**, counted as on #51 (no Mermaid code, no table borders, no table header rows the draft already has):
 
 | Part | In the draft | Here |
 |---|---|---|
-| FR rows: FR-50–FR-63, FR-66, FR-67, FR-87–FR-90 | 494 | 422 |
+| FR rows: FR-50–FR-63, FR-66, FR-67, FR-87–FR-90 | 494 | 426 |
 | NFR-06, -07, -13, -14 | 76 | 76 (unchanged) |
 | Diagram notes 3.3.7 and 3.3.12 | 97 | 63 |
 | UC-21, UC-22, UC-23, UC-28 | 997 | 575 |
 | New: Change Log rows, 5.1, 5.2, 5.3.3 | — | 328 |
-| **Total** | **1,664** | **1,464** |
+| **Total** | **1,664** | **1,468** |
 
-The parts that were already in the draft lose 528 words (32%); the new sections add 328.
+The parts that were already in the draft lose 524 words (31%); the new sections add 328.
 
 **Choices:**
 - **The use cases have no `Use case ID` and `Use case name` rows** (#51, point 1); the heading has both. If the editor keeps them elsewhere, add them back here too (12 words each).
@@ -41,7 +43,7 @@ The parts that were already in the draft lose 528 words (32%); the new sections 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
 | FR-50 | T-10 | D-04 | Pipelines shall come from `.git2-ci.yml`, with a published JSON schema. | Must | Examples pass; bad files fail. |
-| FR-51 | T-10, T-01 | D-04 | A push shall create one pipeline per created or updated ref that has `.git2-ci.yml`. | Must | Two refs: two; repeated event: none. |
+| FR-51 | T-10, T-01 | D-04 | The system shall create one pipeline per created or updated ref that has `.git2-ci.yml` when a push arrives. | Must | Two refs: two; repeated event: none. |
 | FR-52 | T-10 | D-04, D-02 | An invalid file shall fail the pipeline, showing why. | Must | Error visible. |
 | FR-53 | T-10 | D-04 | Stages shall run in order, jobs in parallel; a failure skips later stages. | Must | Three-stage test (M3). |
 | FR-54 | T-10, T-11 | D-04 | Each job shall run once on a matching unpaused runner, surviving Redis or ci-svc restarts. | Must | A restart loses no job. |
@@ -70,7 +72,7 @@ NFR-06, NFR-07, NFR-13 and NFR-14 stay as they are.
 The diagram stays.
 
 <!-- CI -->
-**Functionality covered:** T-10, parts of T-01 and T-11 / FR-04, FR-50–FR-63, FR-66, FR-67 / UC-21–UC-23
+**Functionality covered:** T-10, parts of T-01 and T-11 / FR-04, FR-50–FR-63, FR-66, FR-67 / UC-21–UC-23  
 **Diagram notes:**
 
 - Secrets and cache extend UC-21 only when defined. Artifacts go to object storage (FR-57).
@@ -79,7 +81,7 @@ The diagram stays.
 ## 3.3.12 AI Agent Integration (MCP): replace the notes
 
 <!-- CI -->
-**Functionality covered:** T-15 / FR-87–FR-90 / UC-28
+**Functionality covered:** T-15 / FR-87–FR-90 / UC-28  
 **Diagram notes:**
 
 - Each tool call uses the scoped PAT (UC-08) through UC-09, so normal permissions apply.
