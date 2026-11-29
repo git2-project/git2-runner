@@ -13,8 +13,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 
+	"github.com/git2-project/git2-runner/app/internal/cisvc/outbox"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/secretbox"
 )
 
@@ -33,6 +36,7 @@ const (
 	EnvDevConfigDir     = "GIT2_CISVC_DEV_CONFIG_DIR"
 	EnvLogLevel         = "GIT2_CISVC_LOG_LEVEL"
 	EnvSourceMaxMB      = "GIT2_CISVC_SOURCE_MAX_MB"
+	EnvEventSinks       = "GIT2_CISVC_EVENT_SINKS"
 
 	// EnvGitSvcAddr has the same name as in git2's gateway, so one
 	// Compose value serves both.
@@ -80,7 +84,20 @@ type Config struct {
 	// SourceMaxBytes caps the archive of a job's commit that ci-svc
 	// streams to a runner. A larger commit fails its job.
 	SourceMaxBytes int64
-	LogLevel       slog.Level
+	// EventSinks are the services the outbox relay delivers to (ADR 0010).
+	// Empty means the relay does not run and events wait in the outbox.
+	EventSinks []EventSink
+	LogLevel   slog.Level
+}
+
+// EventSink is one consumer of ci-svc's events: a service that serves
+// events.v1.EventSink.
+type EventSink struct {
+	// Addr is the consumer's gRPC address, host:port.
+	Addr string
+	// Types are the event types it receives, full protobuf names such as
+	// "ci.v1.PipelineFinished". Each one is an event ci-svc writes.
+	Types []string
 }
 
 // Load reads and validates the configuration from the process environment.
@@ -186,10 +203,73 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	if v := get(EnvEventSinks); strings.TrimSpace(v) != "" {
+		sinks, err := parseEventSinks(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", EnvEventSinks, err))
+		}
+		cfg.EventSinks = sinks
+	}
+
 	if v := get(EnvLogLevel); v != "" {
 		if err := cfg.LogLevel.UnmarshalText([]byte(v)); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", EnvLogLevel, err))
 		}
 	}
 	return cfg, errors.Join(errs...)
+}
+
+// parseEventSinks reads a comma-separated list of consumers, each
+// "host:port=type|type", for example
+//
+//	dash-api:9090=ci.v1.PipelineFinished|ci.v1.JobFinished
+//
+// It is git-svc's format (GIT2_GITSVC_EVENT_SINKS). Every problem is
+// reported, not only the first.
+func parseEventSinks(v string) ([]EventSink, error) {
+	known := outbox.EventTypes()
+	var sinks []EventSink
+	var errs []error
+	seen := map[string]bool{}
+	for entry := range strings.SplitSeq(v, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		addr, types, ok := strings.Cut(entry, "=")
+		addr = strings.TrimSpace(addr)
+		if !ok {
+			errs = append(errs, fmt.Errorf("%q: want host:port=type|type", entry))
+			continue
+		}
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			errs = append(errs, fmt.Errorf("%q: %w", entry, err))
+			continue
+		}
+		if seen[addr] {
+			errs = append(errs, fmt.Errorf("%s is listed twice", addr))
+			continue
+		}
+		seen[addr] = true
+
+		sink := EventSink{Addr: addr}
+		for t := range strings.SplitSeq(types, "|") {
+			t = strings.TrimSpace(t)
+			switch {
+			case t == "":
+				errs = append(errs, fmt.Errorf("%s: empty event type", addr))
+			case !slices.Contains(known, t):
+				errs = append(errs, fmt.Errorf("%s: unknown event type %q (ci-svc writes %s)", addr, t, strings.Join(known, ", ")))
+			case slices.Contains(sink.Types, t):
+				errs = append(errs, fmt.Errorf("%s: %s is listed twice", addr, t))
+			default:
+				sink.Types = append(sink.Types, t)
+			}
+		}
+		sinks = append(sinks, sink)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return sinks, nil
 }

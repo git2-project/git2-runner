@@ -2,8 +2,8 @@
 //
 // An event is written in the same transaction as the change it describes,
 // so it exists if and only if that change was committed. The row format is
-// the team's, the same as git_svc.outbox (codeplane ADR 0007); a shared
-// relay delivers pending rows at least once.
+// the team's, the same as git_svc.outbox (codeplane ADR 0007); the relay
+// (package relay) delivers pending rows at least once.
 package outbox
 
 import (
@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 )
 
 // Aggregate types of ci-svc's events.
@@ -21,6 +23,16 @@ const (
 	AggregatePipeline = "pipeline"
 	AggregateJob      = "job"
 )
+
+// EventTypes are the types of every event ci-svc writes, the ones a relay
+// subscriber may ask for (GIT2_CISVC_EVENT_SINKS).
+func EventTypes() []string {
+	return []string{
+		string(proto.MessageName(&civ1.PipelineCreated{})),
+		string(proto.MessageName(&civ1.PipelineFinished{})),
+		string(proto.MessageName(&civ1.JobFinished{})),
+	}
+}
 
 // The payload is sent as text and cast to jsonb. A []byte argument would
 // travel as bytea when pgx runs in exec mode, which it does behind a

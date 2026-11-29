@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 
 	"github.com/git2-project/git2-runner/app/internal/cisvc/config"
@@ -33,6 +34,7 @@ import (
 	"github.com/git2-project/git2-runner/app/internal/cisvc/notify"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/pipeline"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/ratelimit"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/relay"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/runners"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/secretbox"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/secrets"
@@ -133,6 +135,13 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	// pipelines by the inbox worker (ADR 0010).
 	inboxSvc := inbox.NewService(pool, pipelines, hub, log, inbox.DefaultOptions())
 	go inboxSvc.Run(ctx)
+	// Our own events leave ci_svc.outbox the same way (ADR 0010, point 5).
+	// The deferred stop runs before the pool closes.
+	stopRelay, err := startRelay(ctx, log, cfg.EventSinks, relay.NewPGStore(pool))
+	if err != nil {
+		return err
+	}
+	defer stopRelay()
 
 	deps := server.Deps{
 		Pipelines:     pipelines,
@@ -191,6 +200,58 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	internal.Shutdown(shutdownCtx)
 	log.Info("stopped")
 	return serveErr
+}
+
+// startRelay starts the outbox relay when subscribers are configured. The
+// returned stop waits for the relay to finish its pass, so what it
+// delivered is marked, and closes its connections. Without sinks the relay
+// does not run and events wait in the outbox. Every replica runs a relay;
+// they claim disjoint rows.
+func startRelay(ctx context.Context, log *slog.Logger, sinks []config.EventSink, store relay.Store) (stop func(), err error) {
+	if len(sinks) == 0 {
+		log.Info("event relay off: no subscribers configured; events wait in the outbox",
+			slog.String("variable", config.EnvEventSinks))
+		return func() {}, nil
+	}
+	var conns []*grpc.ClientConn
+	closeAll := func() {
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	}
+	subs := make([]relay.Subscriber, 0, len(sinks))
+	names := make([]string, 0, len(sinks))
+	for _, s := range sinks {
+		// Plain gRPC: subscribers are reachable only on the instance
+		// network, like ci-svc's internal port. NewClient connects on
+		// first use.
+		conn, err := grpc.NewClient(s.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			closeAll()
+			return nil, fmt.Errorf("event subscriber %s: %w", s.Addr, err)
+		}
+		conns = append(conns, conn)
+		subs = append(subs, relay.Subscriber{Name: s.Addr, Types: s.Types, Client: eventsv1.NewEventSinkClient(conn)})
+		names = append(names, s.Addr)
+	}
+	r, err := relay.New(relay.Options{Store: store, Subscribers: subs, Log: log})
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	relayCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Run(relayCtx)
+	}()
+	log.Info("event relay started", slog.Any("subscribers", names))
+	return func() {
+		cancel()
+		<-done
+		closeAll()
+		log.Info("event relay stopped")
+	}, nil
 }
 
 // openRedis connects to the shared Redis. ci-svc works without it, only

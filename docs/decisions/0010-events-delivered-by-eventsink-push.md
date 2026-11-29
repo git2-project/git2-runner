@@ -35,6 +35,7 @@ These limits were fixed:
    - Deleted refs, `refs/notes/*` and refs over 255 bytes are skipped as a normal outcome. A missing `.git2-ci.yml` (`NOT_FOUND`) means "no CI for this commit".
    - ci-svc subscribes to `git.v1.RepositoryPushed` only. A relay sends a consumer only the types it subscribed to, so another type should never arrive. If one does, ci-svc answers `INVALID_ARGUMENT`.
 5. **ci-svc delivers its own outbox the same way.** A relay over `ci_svc.outbox` pushes `ci.v1.PipelineCreated`, `ci.v1.PipelineFinished` and `ci.v1.JobFinished` to their subscribers. The first subscriber is dash-api, for the pipeline status on merge requests. The relay is copied from codeplane's for now; whether it becomes a shared Go module is decided at the W4 review.
+   **Built on 2026-11-29 (#48), as a copy.** A shared module would tie both repos' release cycles together for about 300 lines. One difference: ci-svc may run several replicas, so each pass claims its batch with `FOR UPDATE SKIP LOCKED` in a transaction, delivers it and marks it in that transaction. Two replicas never deliver the same rows at once, and writers never wait. Batches are 20 rows instead of 100, because a pass holds its locks while it calls subscribers.
 
 ## Consequences
 

@@ -113,3 +113,46 @@ func TestParseSourceMax(t *testing.T) {
 		}
 	}
 }
+
+func TestParseEventSinks(t *testing.T) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	env := func(v string) map[string]string {
+		return map[string]string{EnvPostgresDSN: "postgres://x", EnvSecretsKey: base64.StdEncoding.EncodeToString(key), EnvEventSinks: v}
+	}
+
+	cfg, err := parse(lookup(env(" dash-api:9090 = ci.v1.PipelineFinished | ci.v1.JobFinished , admin-api:9090=ci.v1.PipelineCreated ,")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []EventSink{
+		{Addr: "dash-api:9090", Types: []string{"ci.v1.PipelineFinished", "ci.v1.JobFinished"}},
+		{Addr: "admin-api:9090", Types: []string{"ci.v1.PipelineCreated"}},
+	}
+	if len(cfg.EventSinks) != len(want) {
+		t.Fatalf("sinks %+v, want %+v", cfg.EventSinks, want)
+	}
+	for i := range want {
+		if cfg.EventSinks[i].Addr != want[i].Addr || strings.Join(cfg.EventSinks[i].Types, "|") != strings.Join(want[i].Types, "|") {
+			t.Errorf("sink %d = %+v, want %+v", i, cfg.EventSinks[i], want[i])
+		}
+	}
+
+	if cfg, err := parse(lookup(env("  "))); err != nil || len(cfg.EventSinks) != 0 {
+		t.Errorf("blank: %+v, %v; want no sinks", cfg.EventSinks, err)
+	}
+
+	for bad, says := range map[string]string{
+		"dash-api:9090":                                     "want host:port=type|type",
+		"dash-api=ci.v1.PipelineFinished":                   "missing port",
+		"dash-api:9090=git.v1.RepositoryPushed":             `unknown event type "git.v1.RepositoryPushed"`,
+		"dash-api:9090=":                                    "empty event type",
+		"dash-api:9090=ci.v1.JobFinished|ci.v1.JobFinished": "ci.v1.JobFinished is listed twice",
+		"a:1=ci.v1.JobFinished,a:1=ci.v1.PipelineCreated":   "a:1 is listed twice",
+	} {
+		_, err := parse(lookup(env(bad)))
+		if err == nil || !strings.Contains(err.Error(), EnvEventSinks) || !strings.Contains(err.Error(), says) {
+			t.Errorf("%q: err = %v, want one naming %s and saying %q", bad, err, EnvEventSinks, says)
+		}
+	}
+}
