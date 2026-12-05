@@ -86,6 +86,9 @@ func (s *Service) Lease(ctx context.Context, r Runner) (*Assignment, error) {
 		}
 		x.Image, x.Script = sp.Image, sp.Script
 		x.Timeout = time.Duration(sp.TimeoutSeconds) * time.Second
+		if sp.Artifacts != nil {
+			x.ArtifactPaths = sp.Artifacts.Paths
+		}
 		x.Variables = append(predefined(&x), sp.Variables...)
 		for _, v := range secretVars {
 			x.Variables = append(x.Variables, Variable{Name: v.Name, Value: v.Value, Masked: true})

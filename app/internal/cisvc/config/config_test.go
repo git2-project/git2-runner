@@ -114,6 +114,45 @@ func TestParseSourceMax(t *testing.T) {
 	}
 }
 
+func TestParseArtifactSettings(t *testing.T) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	env := func(kv ...string) map[string]string {
+		m := map[string]string{EnvPostgresDSN: "postgres://x", EnvSecretsKey: base64.StdEncoding.EncodeToString(key)}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+
+	cfg, err := parse(lookup(env()))
+	if err != nil || cfg.BucketURL != "" || cfg.ArtifactMaxBytes != 100<<20 {
+		t.Errorf("default: bucket %q, %d bytes, %v; want no bucket and 100 MiB", cfg.BucketURL, cfg.ArtifactMaxBytes, err)
+	}
+	for _, ok := range []string{"file:///var/lib/git2/bucket", "s3://git2?region=eu-central-1&endpoint=https://s3.example.com&use_path_style=true"} {
+		if cfg, err := parse(lookup(env(EnvBucketURL, ok))); err != nil || cfg.BucketURL != ok {
+			t.Errorf("%q: %q, %v", ok, cfg.BucketURL, err)
+		}
+	}
+	for _, bad := range []string{"/var/lib/git2/bucket", "gs://git2", "http://internal-minio:9000/git2"} {
+		_, err := parse(lookup(env(EnvBucketURL, bad)))
+		if err == nil || !strings.Contains(err.Error(), EnvBucketURL) {
+			t.Errorf("%q: err = %v, want one naming %s", bad, err, EnvBucketURL)
+		}
+		if err != nil && strings.Contains(err.Error(), bad) {
+			t.Errorf("%q: the error quotes the URL, which may name internal hosts: %v", bad, err)
+		}
+	}
+	if cfg, err := parse(lookup(env(EnvArtifactMaxMB, "512"))); err != nil || cfg.ArtifactMaxBytes != 512<<20 {
+		t.Errorf("512: %d bytes, %v", cfg.ArtifactMaxBytes, err)
+	}
+	for _, bad := range []string{"0", "10241", "big"} {
+		if _, err := parse(lookup(env(EnvArtifactMaxMB, bad))); err == nil || !strings.Contains(err.Error(), EnvArtifactMaxMB) {
+			t.Errorf("%q: err = %v, want one naming %s", bad, err, EnvArtifactMaxMB)
+		}
+	}
+}
+
 func TestParseEventSinks(t *testing.T) {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)

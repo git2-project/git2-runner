@@ -108,6 +108,28 @@ service RunnerService {
   //   - UNAVAILABLE: git-svc could not be reached, or its stream failed.
   //     Ask again.
   rpc GetJobSource(GetJobSourceRequest) returns (stream GetJobSourceResponse);
+
+  // UploadArtifact stores a running job's artifacts: after its script
+  // succeeded, a gzip-compressed tar archive of the files in the
+  // workspace that match JobAssignment.artifact_paths. ci-svc writes it to
+  // the instance bucket. Send job_id in the first message and the archive
+  // in pieces of at most 64 KiB in data; close the stream to finish. Send
+  // it before UpdateJob(SUCCESS): a finished job takes no artifacts.
+  //
+  // Sending it again for the same job replaces the stored archive, so a
+  // retry after a failed call is safe. It does not extend the job's
+  // lease: keep sending heartbeats while it runs.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: job_id is missing or not a UUID, or the first
+  //     message has no job_id.
+  //   - NOT_FOUND: this runner is not running a job with this ID.
+  //   - FAILED_PRECONDITION: the job already finished, or ci-svc has no
+  //     bucket configured. Do not retry; the job can still succeed.
+  //   - RESOURCE_EXHAUSTED: the archive is larger than ci-svc's limit
+  //     (GIT2_CISVC_ARTIFACT_MAX_MB). Do not retry.
+  //   - UNAVAILABLE: the bucket or the database failed. Try again.
+  rpc UploadArtifact(stream UploadArtifactRequest) returns (UploadArtifactResponse);
 }
 
 // RegisterRunnerRequest is the input of RegisterRunner.
@@ -199,6 +221,13 @@ message JobAssignment {
 
   // Stop the job and report it FAILED with reason TIMEOUT after this long.
   google.protobuf.Duration timeout = 11;
+
+  // artifacts.paths from .git2-ci.yml: paths relative to the workspace,
+  // glob patterns allowed ("bin/", "dist/*.tar.gz", "report.xml"). A
+  // pattern that matches a directory takes everything below it. When the
+  // script succeeded, the runner archives the matching files and sends
+  // them with UploadArtifact. Empty: the job keeps no artifacts.
+  repeated string artifact_paths = 12;
 }
 
 // JobVariable is one environment variable of a job.
@@ -281,4 +310,20 @@ message GetJobSourceRequest {
 message GetJobSourceResponse {
   // The next piece of the tar archive, at most 64 KiB.
   bytes data = 1;
+}
+
+// UploadArtifactRequest is one message of UploadArtifact's stream.
+message UploadArtifactRequest {
+  // ID of the job. Required in the first message, ignored in the others.
+  string job_id = 1;
+
+  // The next piece of the archive, at most 64 KiB. May be empty in the
+  // first message.
+  bytes data = 2;
+}
+
+// UploadArtifactResponse is the output of UploadArtifact.
+message UploadArtifactResponse {
+  // What was stored.
+  Artifact artifact = 1;
 }

@@ -297,7 +297,13 @@ type JobAssignment struct {
 	// entry with the same name wins.
 	Variables []*JobVariable `protobuf:"bytes,10,rep,name=variables,proto3" json:"variables,omitempty"`
 	// Stop the job and report it FAILED with reason TIMEOUT after this long.
-	Timeout       *durationpb.Duration `protobuf:"bytes,11,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	Timeout *durationpb.Duration `protobuf:"bytes,11,opt,name=timeout,proto3" json:"timeout,omitempty"`
+	// artifacts.paths from .git2-ci.yml: paths relative to the workspace,
+	// glob patterns allowed ("bin/", "dist/*.tar.gz", "report.xml"). A
+	// pattern that matches a directory takes everything below it. When the
+	// script succeeded, the runner archives the matching files and sends
+	// them with UploadArtifact. Empty: the job keeps no artifacts.
+	ArtifactPaths []string `protobuf:"bytes,12,rep,name=artifact_paths,json=artifactPaths,proto3" json:"artifact_paths,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -405,6 +411,13 @@ func (x *JobAssignment) GetVariables() []*JobVariable {
 func (x *JobAssignment) GetTimeout() *durationpb.Duration {
 	if x != nil {
 		return x.Timeout
+	}
+	return nil
+}
+
+func (x *JobAssignment) GetArtifactPaths() []string {
+	if x != nil {
+		return x.ArtifactPaths
 	}
 	return nil
 }
@@ -831,6 +844,108 @@ func (x *GetJobSourceResponse) GetData() []byte {
 	return nil
 }
 
+// UploadArtifactRequest is one message of UploadArtifact's stream.
+type UploadArtifactRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the job. Required in the first message, ignored in the others.
+	JobId string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	// The next piece of the archive, at most 64 KiB. May be empty in the
+	// first message.
+	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UploadArtifactRequest) Reset() {
+	*x = UploadArtifactRequest{}
+	mi := &file_ci_v1_runner_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadArtifactRequest) ProtoMessage() {}
+
+func (x *UploadArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ci_v1_runner_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UploadArtifactRequest.ProtoReflect.Descriptor instead.
+func (*UploadArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_ci_v1_runner_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *UploadArtifactRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *UploadArtifactRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// UploadArtifactResponse is the output of UploadArtifact.
+type UploadArtifactResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What was stored.
+	Artifact      *Artifact `protobuf:"bytes,1,opt,name=artifact,proto3" json:"artifact,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UploadArtifactResponse) Reset() {
+	*x = UploadArtifactResponse{}
+	mi := &file_ci_v1_runner_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadArtifactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadArtifactResponse) ProtoMessage() {}
+
+func (x *UploadArtifactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ci_v1_runner_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UploadArtifactResponse.ProtoReflect.Descriptor instead.
+func (*UploadArtifactResponse) Descriptor() ([]byte, []int) {
+	return file_ci_v1_runner_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *UploadArtifactResponse) GetArtifact() *Artifact {
+	if x != nil {
+		return x.Artifact
+	}
+	return nil
+}
+
 var File_ci_v1_runner_proto protoreflect.FileDescriptor
 
 const file_ci_v1_runner_proto_rawDesc = "" +
@@ -849,7 +964,7 @@ const file_ci_v1_runner_proto_rawDesc = "" +
 	"\x11RequestJobRequest\x12+\n" +
 	"\x06health\x18\x01 \x01(\v2\x13.ci.v1.RunnerHealthR\x06health\"<\n" +
 	"\x12RequestJobResponse\x12&\n" +
-	"\x03job\x18\x01 \x01(\v2\x14.ci.v1.JobAssignmentR\x03job\"\xdc\x02\n" +
+	"\x03job\x18\x01 \x01(\v2\x14.ci.v1.JobAssignmentR\x03job\"\x83\x03\n" +
 	"\rJobAssignment\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\tR\n" +
@@ -864,7 +979,8 @@ const file_ci_v1_runner_proto_rawDesc = "" +
 	"\x06script\x18\t \x03(\tR\x06script\x120\n" +
 	"\tvariables\x18\n" +
 	" \x03(\v2\x12.ci.v1.JobVariableR\tvariables\x123\n" +
-	"\atimeout\x18\v \x01(\v2\x19.google.protobuf.DurationR\atimeout\"O\n" +
+	"\atimeout\x18\v \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12%\n" +
+	"\x0eartifact_paths\x18\f \x03(\tR\rartifactPaths\"O\n" +
 	"\vJobVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
@@ -890,14 +1006,20 @@ const file_ci_v1_runner_proto_rawDesc = "" +
 	"\x13GetJobSourceRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"*\n" +
 	"\x14GetJobSourceResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data2\xec\x02\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"B\n" +
+	"\x15UploadArtifactRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"E\n" +
+	"\x16UploadArtifactResponse\x12+\n" +
+	"\bartifact\x18\x01 \x01(\v2\x0f.ci.v1.ArtifactR\bartifact2\xbd\x03\n" +
 	"\rRunnerService\x12M\n" +
 	"\x0eRegisterRunner\x12\x1c.ci.v1.RegisterRunnerRequest\x1a\x1d.ci.v1.RegisterRunnerResponse\x12A\n" +
 	"\n" +
 	"RequestJob\x12\x18.ci.v1.RequestJobRequest\x1a\x19.ci.v1.RequestJobResponse\x12>\n" +
 	"\tUpdateJob\x12\x17.ci.v1.UpdateJobRequest\x1a\x18.ci.v1.UpdateJobResponse\x12>\n" +
 	"\tAppendLog\x12\x17.ci.v1.AppendLogRequest\x1a\x18.ci.v1.AppendLogResponse\x12I\n" +
-	"\fGetJobSource\x12\x1a.ci.v1.GetJobSourceRequest\x1a\x1b.ci.v1.GetJobSourceResponse0\x01B\x88\x01\n" +
+	"\fGetJobSource\x12\x1a.ci.v1.GetJobSourceRequest\x1a\x1b.ci.v1.GetJobSourceResponse0\x01\x12O\n" +
+	"\x0eUploadArtifact\x12\x1c.ci.v1.UploadArtifactRequest\x1a\x1d.ci.v1.UploadArtifactResponse(\x01B\x88\x01\n" +
 	"\tcom.ci.v1B\vRunnerProtoP\x01Z9github.com/git2-project/git2-runner/app/gen/go/ci/v1;civ1\xa2\x02\x03CXX\xaa\x02\x05Ci.V1\xca\x02\x05Ci\\V1\xe2\x02\x11Ci\\V1\\GPBMetadata\xea\x02\x06Ci::V1b\x06proto3"
 
 var (
@@ -912,7 +1034,7 @@ func file_ci_v1_runner_proto_rawDescGZIP() []byte {
 	return file_ci_v1_runner_proto_rawDescData
 }
 
-var file_ci_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_ci_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_ci_v1_runner_proto_goTypes = []any{
 	(*RegisterRunnerRequest)(nil),  // 0: ci.v1.RegisterRunnerRequest
 	(*RegisterRunnerResponse)(nil), // 1: ci.v1.RegisterRunnerResponse
@@ -926,36 +1048,42 @@ var file_ci_v1_runner_proto_goTypes = []any{
 	(*AppendLogResponse)(nil),      // 9: ci.v1.AppendLogResponse
 	(*GetJobSourceRequest)(nil),    // 10: ci.v1.GetJobSourceRequest
 	(*GetJobSourceResponse)(nil),   // 11: ci.v1.GetJobSourceResponse
-	(*RunnerHealth)(nil),           // 12: ci.v1.RunnerHealth
-	(*durationpb.Duration)(nil),    // 13: google.protobuf.Duration
-	(JobStatus)(0),                 // 14: ci.v1.JobStatus
-	(JobFailureReason)(0),          // 15: ci.v1.JobFailureReason
-	(*ContainerStats)(nil),         // 16: ci.v1.ContainerStats
+	(*UploadArtifactRequest)(nil),  // 12: ci.v1.UploadArtifactRequest
+	(*UploadArtifactResponse)(nil), // 13: ci.v1.UploadArtifactResponse
+	(*RunnerHealth)(nil),           // 14: ci.v1.RunnerHealth
+	(*durationpb.Duration)(nil),    // 15: google.protobuf.Duration
+	(JobStatus)(0),                 // 16: ci.v1.JobStatus
+	(JobFailureReason)(0),          // 17: ci.v1.JobFailureReason
+	(*ContainerStats)(nil),         // 18: ci.v1.ContainerStats
+	(*Artifact)(nil),               // 19: ci.v1.Artifact
 }
 var file_ci_v1_runner_proto_depIdxs = []int32{
-	12, // 0: ci.v1.RequestJobRequest.health:type_name -> ci.v1.RunnerHealth
+	14, // 0: ci.v1.RequestJobRequest.health:type_name -> ci.v1.RunnerHealth
 	4,  // 1: ci.v1.RequestJobResponse.job:type_name -> ci.v1.JobAssignment
 	5,  // 2: ci.v1.JobAssignment.variables:type_name -> ci.v1.JobVariable
-	13, // 3: ci.v1.JobAssignment.timeout:type_name -> google.protobuf.Duration
-	14, // 4: ci.v1.UpdateJobRequest.status:type_name -> ci.v1.JobStatus
-	15, // 5: ci.v1.UpdateJobRequest.failure_reason:type_name -> ci.v1.JobFailureReason
-	16, // 6: ci.v1.UpdateJobRequest.container:type_name -> ci.v1.ContainerStats
-	12, // 7: ci.v1.UpdateJobRequest.health:type_name -> ci.v1.RunnerHealth
-	0,  // 8: ci.v1.RunnerService.RegisterRunner:input_type -> ci.v1.RegisterRunnerRequest
-	2,  // 9: ci.v1.RunnerService.RequestJob:input_type -> ci.v1.RequestJobRequest
-	6,  // 10: ci.v1.RunnerService.UpdateJob:input_type -> ci.v1.UpdateJobRequest
-	8,  // 11: ci.v1.RunnerService.AppendLog:input_type -> ci.v1.AppendLogRequest
-	10, // 12: ci.v1.RunnerService.GetJobSource:input_type -> ci.v1.GetJobSourceRequest
-	1,  // 13: ci.v1.RunnerService.RegisterRunner:output_type -> ci.v1.RegisterRunnerResponse
-	3,  // 14: ci.v1.RunnerService.RequestJob:output_type -> ci.v1.RequestJobResponse
-	7,  // 15: ci.v1.RunnerService.UpdateJob:output_type -> ci.v1.UpdateJobResponse
-	9,  // 16: ci.v1.RunnerService.AppendLog:output_type -> ci.v1.AppendLogResponse
-	11, // 17: ci.v1.RunnerService.GetJobSource:output_type -> ci.v1.GetJobSourceResponse
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	15, // 3: ci.v1.JobAssignment.timeout:type_name -> google.protobuf.Duration
+	16, // 4: ci.v1.UpdateJobRequest.status:type_name -> ci.v1.JobStatus
+	17, // 5: ci.v1.UpdateJobRequest.failure_reason:type_name -> ci.v1.JobFailureReason
+	18, // 6: ci.v1.UpdateJobRequest.container:type_name -> ci.v1.ContainerStats
+	14, // 7: ci.v1.UpdateJobRequest.health:type_name -> ci.v1.RunnerHealth
+	19, // 8: ci.v1.UploadArtifactResponse.artifact:type_name -> ci.v1.Artifact
+	0,  // 9: ci.v1.RunnerService.RegisterRunner:input_type -> ci.v1.RegisterRunnerRequest
+	2,  // 10: ci.v1.RunnerService.RequestJob:input_type -> ci.v1.RequestJobRequest
+	6,  // 11: ci.v1.RunnerService.UpdateJob:input_type -> ci.v1.UpdateJobRequest
+	8,  // 12: ci.v1.RunnerService.AppendLog:input_type -> ci.v1.AppendLogRequest
+	10, // 13: ci.v1.RunnerService.GetJobSource:input_type -> ci.v1.GetJobSourceRequest
+	12, // 14: ci.v1.RunnerService.UploadArtifact:input_type -> ci.v1.UploadArtifactRequest
+	1,  // 15: ci.v1.RunnerService.RegisterRunner:output_type -> ci.v1.RegisterRunnerResponse
+	3,  // 16: ci.v1.RunnerService.RequestJob:output_type -> ci.v1.RequestJobResponse
+	7,  // 17: ci.v1.RunnerService.UpdateJob:output_type -> ci.v1.UpdateJobResponse
+	9,  // 18: ci.v1.RunnerService.AppendLog:output_type -> ci.v1.AppendLogResponse
+	11, // 19: ci.v1.RunnerService.GetJobSource:output_type -> ci.v1.GetJobSourceResponse
+	13, // 20: ci.v1.RunnerService.UploadArtifact:output_type -> ci.v1.UploadArtifactResponse
+	15, // [15:21] is the sub-list for method output_type
+	9,  // [9:15] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_ci_v1_runner_proto_init() }
@@ -972,7 +1100,7 @@ func file_ci_v1_runner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ci_v1_runner_proto_rawDesc), len(file_ci_v1_runner_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

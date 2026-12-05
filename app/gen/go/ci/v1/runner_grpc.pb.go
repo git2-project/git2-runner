@@ -24,6 +24,7 @@ const (
 	RunnerService_UpdateJob_FullMethodName      = "/ci.v1.RunnerService/UpdateJob"
 	RunnerService_AppendLog_FullMethodName      = "/ci.v1.RunnerService/AppendLog"
 	RunnerService_GetJobSource_FullMethodName   = "/ci.v1.RunnerService/GetJobSource"
+	RunnerService_UploadArtifact_FullMethodName = "/ci.v1.RunnerService/UploadArtifact"
 )
 
 // RunnerServiceClient is the client API for RunnerService service.
@@ -128,6 +129,27 @@ type RunnerServiceClient interface {
 	//   - UNAVAILABLE: git-svc could not be reached, or its stream failed.
 	//     Ask again.
 	GetJobSource(ctx context.Context, in *GetJobSourceRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetJobSourceResponse], error)
+	// UploadArtifact stores a running job's artifacts: after its script
+	// succeeded, a gzip-compressed tar archive of the files in the
+	// workspace that match JobAssignment.artifact_paths. ci-svc writes it to
+	// the instance bucket. Send job_id in the first message and the archive
+	// in pieces of at most 64 KiB in data; close the stream to finish. Send
+	// it before UpdateJob(SUCCESS): a finished job takes no artifacts.
+	//
+	// Sending it again for the same job replaces the stored archive, so a
+	// retry after a failed call is safe. It does not extend the job's
+	// lease: keep sending heartbeats while it runs.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: job_id is missing or not a UUID, or the first
+	//     message has no job_id.
+	//   - NOT_FOUND: this runner is not running a job with this ID.
+	//   - FAILED_PRECONDITION: the job already finished, or ci-svc has no
+	//     bucket configured. Do not retry; the job can still succeed.
+	//   - RESOURCE_EXHAUSTED: the archive is larger than ci-svc's limit
+	//     (GIT2_CISVC_ARTIFACT_MAX_MB). Do not retry.
+	//   - UNAVAILABLE: the bucket or the database failed. Try again.
+	UploadArtifact(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadArtifactRequest, UploadArtifactResponse], error)
 }
 
 type runnerServiceClient struct {
@@ -196,6 +218,19 @@ func (c *runnerServiceClient) GetJobSource(ctx context.Context, in *GetJobSource
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RunnerService_GetJobSourceClient = grpc.ServerStreamingClient[GetJobSourceResponse]
+
+func (c *runnerServiceClient) UploadArtifact(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[UploadArtifactRequest, UploadArtifactResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[1], RunnerService_UploadArtifact_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[UploadArtifactRequest, UploadArtifactResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_UploadArtifactClient = grpc.ClientStreamingClient[UploadArtifactRequest, UploadArtifactResponse]
 
 // RunnerServiceServer is the server API for RunnerService service.
 // All implementations must embed UnimplementedRunnerServiceServer
@@ -299,6 +334,27 @@ type RunnerServiceServer interface {
 	//   - UNAVAILABLE: git-svc could not be reached, or its stream failed.
 	//     Ask again.
 	GetJobSource(*GetJobSourceRequest, grpc.ServerStreamingServer[GetJobSourceResponse]) error
+	// UploadArtifact stores a running job's artifacts: after its script
+	// succeeded, a gzip-compressed tar archive of the files in the
+	// workspace that match JobAssignment.artifact_paths. ci-svc writes it to
+	// the instance bucket. Send job_id in the first message and the archive
+	// in pieces of at most 64 KiB in data; close the stream to finish. Send
+	// it before UpdateJob(SUCCESS): a finished job takes no artifacts.
+	//
+	// Sending it again for the same job replaces the stored archive, so a
+	// retry after a failed call is safe. It does not extend the job's
+	// lease: keep sending heartbeats while it runs.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: job_id is missing or not a UUID, or the first
+	//     message has no job_id.
+	//   - NOT_FOUND: this runner is not running a job with this ID.
+	//   - FAILED_PRECONDITION: the job already finished, or ci-svc has no
+	//     bucket configured. Do not retry; the job can still succeed.
+	//   - RESOURCE_EXHAUSTED: the archive is larger than ci-svc's limit
+	//     (GIT2_CISVC_ARTIFACT_MAX_MB). Do not retry.
+	//   - UNAVAILABLE: the bucket or the database failed. Try again.
+	UploadArtifact(grpc.ClientStreamingServer[UploadArtifactRequest, UploadArtifactResponse]) error
 	mustEmbedUnimplementedRunnerServiceServer()
 }
 
@@ -323,6 +379,9 @@ func (UnimplementedRunnerServiceServer) AppendLog(context.Context, *AppendLogReq
 }
 func (UnimplementedRunnerServiceServer) GetJobSource(*GetJobSourceRequest, grpc.ServerStreamingServer[GetJobSourceResponse]) error {
 	return status.Error(codes.Unimplemented, "method GetJobSource not implemented")
+}
+func (UnimplementedRunnerServiceServer) UploadArtifact(grpc.ClientStreamingServer[UploadArtifactRequest, UploadArtifactResponse]) error {
+	return status.Error(codes.Unimplemented, "method UploadArtifact not implemented")
 }
 func (UnimplementedRunnerServiceServer) mustEmbedUnimplementedRunnerServiceServer() {}
 func (UnimplementedRunnerServiceServer) testEmbeddedByValue()                       {}
@@ -428,6 +487,13 @@ func _RunnerService_GetJobSource_Handler(srv interface{}, stream grpc.ServerStre
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type RunnerService_GetJobSourceServer = grpc.ServerStreamingServer[GetJobSourceResponse]
 
+func _RunnerService_UploadArtifact_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(RunnerServiceServer).UploadArtifact(&grpc.GenericServerStream[UploadArtifactRequest, UploadArtifactResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_UploadArtifactServer = grpc.ClientStreamingServer[UploadArtifactRequest, UploadArtifactResponse]
+
 // RunnerService_ServiceDesc is the grpc.ServiceDesc for RunnerService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -457,6 +523,11 @@ var RunnerService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "GetJobSource",
 			Handler:       _RunnerService_GetJobSource_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "UploadArtifact",
+			Handler:       _RunnerService_UploadArtifact_Handler,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "ci/v1/runner.proto",

@@ -1,0 +1,39 @@
+// Package blob opens the instance bucket for ci-svc, limited to its own
+// prefix "ci/" (assumption A-06): backups, CI and every other lane share
+// one bucket, each under its own prefix.
+package blob
+
+import (
+	"context"
+	"errors"
+	"net/url"
+
+	"gocloud.dev/blob"
+	// The drivers ci-svc supports: a directory, for one-machine installs
+	// and development, and any S3-compatible store.
+	_ "gocloud.dev/blob/fileblob"
+	_ "gocloud.dev/blob/s3blob"
+)
+
+// Prefix is ci-svc's part of the bucket. Object keys in the database are
+// relative to it, never URLs, so moving to another bucket is a copy.
+const Prefix = "ci/"
+
+// Bucket is the instance bucket under Prefix.
+type Bucket = blob.Bucket
+
+// Open opens the bucket at rawURL (a gocloud.dev URL: "file:///path" or
+// "s3://name?region=…&endpoint=…&use_path_style=true"; S3 credentials come
+// from the standard AWS environment variables) and returns it limited to
+// Prefix. Its errors never quote the URL, which may name internal hosts.
+func Open(ctx context.Context, rawURL string) (*Bucket, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "file" && u.Scheme != "s3") {
+		return nil, errors.New("open bucket: the URL must start with file:// or s3://")
+	}
+	b, err := blob.OpenBucket(ctx, rawURL)
+	if err != nil {
+		return nil, errors.New("open bucket: " + u.Scheme + " bucket could not be opened; check the URL's path, name and options")
+	}
+	return blob.PrefixedBucket(b, Prefix), nil
+}

@@ -34,6 +34,8 @@ import (
 	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 
+	"github.com/git2-project/git2-runner/app/internal/cisvc/artifacts"
+	cisvcblob "github.com/git2-project/git2-runner/app/internal/cisvc/blob"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/config"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/db"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/inbox"
@@ -158,6 +160,22 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	// the inbox.
 	go relay.RunPruner(ctx, pool, log, relay.KeepPublished)
 
+	// Artifacts go to the instance bucket under "ci/" (A-06). Without a
+	// bucket, jobs keep none and their runners are told so.
+	var bucket *cisvcblob.Bucket
+	if cfg.BucketURL != "" {
+		if bucket, err = cisvcblob.Open(ctx, cfg.BucketURL); err != nil {
+			return err
+		}
+		defer func() { _ = bucket.Close() }()
+		log.Info("artifacts kept in the bucket", slog.String("prefix", cisvcblob.Prefix),
+			slog.Int64("max_mb", cfg.ArtifactMaxBytes>>20))
+	} else {
+		log.Warn("GIT2_CISVC_BUCKET_URL is not set: jobs keep no artifacts")
+	}
+	artifactSvc := artifacts.NewService(pool, bucket, cfg.ArtifactMaxBytes, log)
+	go artifactSvc.RunExpiry(ctx, time.Hour)
+
 	deps := server.Deps{
 		Pipelines:     pipelines,
 		Runners:       runners.NewService(pool),
@@ -166,6 +184,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		RegisterLimit: ratelimit.New(rdb, "register", 10, time.Minute),
 		Source:        src,
 		SourceMax:     cfg.SourceMaxBytes,
+		Artifacts:     artifactSvc,
 		Log:           log,
 	}
 	var tlsConfig *tls.Config

@@ -26,9 +26,6 @@
 //   - Domain events (PipelineFinished, ...) are defined in events.proto.
 //
 // Planned, not available yet:
-//   - RetryJob (W4-W5).
-//   - Artifacts: ListArtifacts, DownloadArtifact and the runner's
-//     UploadArtifact (W6-W7).
 //   - Secrets scoped to an owner (user or organization).
 syntax = "proto3";
 
@@ -153,6 +150,29 @@ service PipelineService {
   // Errors:
   //   - INVALID_ARGUMENT: content is larger than 256 KiB.
   rpc ValidateConfig(ValidateConfigRequest) returns (ValidateConfigResponse);
+
+  // ListArtifacts returns the artifacts a job attempt stored: its files
+  // that matched artifacts.paths in .git2-ci.yml, as one gzip-compressed
+  // tar archive named "artifacts.tar.gz". A job stores artifacts only when
+  // its script succeeded, so the list is often empty. Expired artifacts
+  // are not listed.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: job_id is not a UUID.
+  //   - NOT_FOUND: no job has this ID.
+  rpc ListArtifacts(ListArtifactsRequest) returns (ListArtifactsResponse);
+
+  // DownloadArtifact streams one artifact's bytes, in pieces of at most
+  // 64 KiB. The download is complete only when the stream ends without an
+  // error; compare its SHA-256 with Artifact.sha256 if in doubt.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: job_id is not a UUID, or name is empty.
+  //   - NOT_FOUND: no such job or artifact, the artifact expired, or its
+  //     bytes are no longer in the bucket (for example after a restore).
+  //   - FAILED_PRECONDITION: ci-svc has no bucket configured.
+  //   - UNAVAILABLE: the bucket could not be read. Try again.
+  rpc DownloadArtifact(DownloadArtifactRequest) returns (stream DownloadArtifactResponse);
 }
 
 // PipelineStatus is the state of a pipeline.
@@ -516,4 +536,55 @@ message ConfigError {
 
   // What is wrong, in one sentence.
   string message = 4;
+}
+
+// Artifact is a file a job kept after it ended.
+message Artifact {
+  // ID of the job attempt that stored it.
+  string job_id = 1;
+
+  // Name of the artifact within the job. In v0 always "artifacts.tar.gz":
+  // a gzip-compressed tar of the files that matched artifacts.paths, with
+  // paths relative to the job's workspace.
+  string name = 2;
+
+  // Size in bytes.
+  int64 size_bytes = 3;
+
+  // SHA-256 of the bytes, as lowercase hex.
+  string sha256 = 4;
+
+  // When it was stored.
+  google.protobuf.Timestamp created_at = 5;
+
+  // When it will be deleted: created_at plus artifacts.expire_in from
+  // .git2-ci.yml (30 days by default).
+  google.protobuf.Timestamp expires_at = 6;
+}
+
+// ListArtifactsRequest is the input of ListArtifacts.
+message ListArtifactsRequest {
+  // ID of the job attempt. Required.
+  string job_id = 1;
+}
+
+// ListArtifactsResponse is the output of ListArtifacts.
+message ListArtifactsResponse {
+  // The job's artifacts that have not expired, sorted by name.
+  repeated Artifact artifacts = 1;
+}
+
+// DownloadArtifactRequest is the input of DownloadArtifact.
+message DownloadArtifactRequest {
+  // ID of the job attempt. Required.
+  string job_id = 1;
+
+  // Name of the artifact, from ListArtifacts. Required.
+  string name = 2;
+}
+
+// DownloadArtifactResponse is one message of DownloadArtifact's stream.
+message DownloadArtifactResponse {
+  // The next piece of the artifact, at most 64 KiB.
+  bytes data = 1;
 }

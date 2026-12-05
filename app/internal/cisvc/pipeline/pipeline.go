@@ -257,6 +257,9 @@ type Assignment struct {
 	// come last and are Masked.
 	Variables []Variable
 	Timeout   time.Duration
+	// ArtifactPaths are artifacts.paths from .git2-ci.yml; empty when the
+	// job keeps no artifacts.
+	ArtifactPaths []string
 }
 
 // SecretReader returns the decrypted secrets for a repository's jobs.

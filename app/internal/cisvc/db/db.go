@@ -33,7 +33,7 @@ const Schema = "ci_svc"
 var requiredTables = []string{
 	Schema + ".runners", Schema + ".registration_tokens", Schema + ".pipelines",
 	Schema + ".jobs", Schema + ".job_log_chunks", Schema + ".secrets", Schema + ".outbox",
-	Schema + ".inbox",
+	Schema + ".inbox", Schema + ".artifacts",
 }
 
 // requiredColumns are the columns that later migrations added, per table:

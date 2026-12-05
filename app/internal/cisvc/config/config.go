@@ -37,6 +37,8 @@ const (
 	EnvLogLevel         = "GIT2_CISVC_LOG_LEVEL"
 	EnvSourceMaxMB      = "GIT2_CISVC_SOURCE_MAX_MB"
 	EnvEventSinks       = "GIT2_CISVC_EVENT_SINKS"
+	EnvBucketURL        = "GIT2_CISVC_BUCKET_URL"
+	EnvArtifactMaxMB    = "GIT2_CISVC_ARTIFACT_MAX_MB"
 
 	// EnvGitSvcAddr has the same name as in git2's gateway, so one
 	// Compose value serves both.
@@ -52,6 +54,10 @@ const (
 	DefaultSourceMaxMB = 256
 	// maxSourceMB is the largest value EnvSourceMaxMB accepts (10 GiB).
 	maxSourceMB = 10240
+	// DefaultArtifactMaxMB caps one job's artifacts (UploadArtifact).
+	DefaultArtifactMaxMB = 100
+	// maxArtifactMB is the largest value EnvArtifactMaxMB accepts (10 GiB).
+	maxArtifactMB = 10240
 )
 
 // Config is the validated runtime configuration of ci-svc. PostgresDSN,
@@ -84,6 +90,11 @@ type Config struct {
 	// SourceMaxBytes caps the archive of a job's commit that ci-svc
 	// streams to a runner. A larger commit fails its job.
 	SourceMaxBytes int64
+	// BucketURL is the instance bucket, as a gocloud.dev URL (file:// or
+	// s3://). ci-svc uses only its "ci/" prefix. Empty: no artifacts.
+	BucketURL string
+	// ArtifactMaxBytes caps one job's artifacts.
+	ArtifactMaxBytes int64
 	// EventSinks are the services the outbox relay delivers to (ADR 0010).
 	// Empty means the relay does not run and events wait in the outbox.
 	EventSinks []EventSink
@@ -114,6 +125,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		RunnerAddr:       DefaultRunnerAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		SourceMaxBytes:   DefaultSourceMaxMB << 20,
+		ArtifactMaxBytes: DefaultArtifactMaxMB << 20,
 		LogLevel:         slog.LevelInfo,
 	}
 	get := func(name string) string {
@@ -200,6 +212,22 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("%s: must be a number of MiB from 1 to %d, got %q", EnvSourceMaxMB, maxSourceMB, v))
 		} else {
 			cfg.SourceMaxBytes = n << 20
+		}
+	}
+
+	if v := get(EnvBucketURL); v != "" {
+		if !strings.HasPrefix(v, "file://") && !strings.HasPrefix(v, "s3://") {
+			// The value is not quoted: an S3 URL may name internal hosts.
+			errs = append(errs, fmt.Errorf("%s: must start with file:// or s3://", EnvBucketURL))
+		}
+		cfg.BucketURL = v
+	}
+	if v := get(EnvArtifactMaxMB); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 || n > maxArtifactMB {
+			errs = append(errs, fmt.Errorf("%s: must be a number of MiB from 1 to %d, got %q", EnvArtifactMaxMB, maxArtifactMB, v))
+		} else {
+			cfg.ArtifactMaxBytes = n << 20
 		}
 	}
 
