@@ -75,17 +75,19 @@ Browsers never call ci-svc; they go through dash-api and admin-api (A-11).
 | 0008 | The runner drives Docker through the Engine API | No CLI parsing; volumes instead of bind mounts, so remote daemons work |
 | 0009 | The schema's source of truth is git2's `migrations/` | One migration runner for all services; ci-svc only checks its tables |
 | 0010 | Events travel by gRPC push to an `EventSink` | No broker; at-least-once delivery from each service's outbox |
+| 0011 | Artifacts: one archive per job, uploaded through ci-svc to the instance bucket | Build hosts never get bucket credentials; one download per job |
 
 ## 3. Data design
 
 ### 3.1 Schema `ci_svc`
 
-Created by git2's migrations `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql` and `007_ci_runner_health.sql`. ci-svc refuses to start when a table or column is missing, and never changes the schema itself.
+Created by git2's migrations `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql`, `007_ci_runner_health.sql` and `013_ci_artifacts.sql`. ci-svc refuses to start when a table or column is missing, and never changes the schema itself.
 
 ```mermaid
 erDiagram
   PIPELINES ||--o{ JOBS : "has"
   JOBS ||--o{ JOB_LOG_CHUNKS : "log"
+  JOBS ||--o{ ARTIFACTS : "keeps"
   JOBS |o--o| JOBS : "retry_of"
   RUNNERS |o--o{ JOBS : "runs"
   REGISTRATION_TOKENS |o--o| RUNNERS : "registered"
@@ -143,6 +145,15 @@ erDiagram
     bytea ciphertext
     text key_id
   }
+  ARTIFACTS {
+    uuid id PK
+    uuid job_id FK
+    text name
+    text object_key "relative to ci/"
+    bigint size_bytes
+    text sha256
+    timestamptz expires_at
+  }
   OUTBOX {
     bigint id PK
     uuid event_id UK
@@ -176,11 +187,11 @@ A small subset of GitLab CI: `stages`, `variables`, and per job `stage`, `image`
 
 | Service (port) | RPCs | Client |
 |---|---|---|
-| `PipelineService` (9090) | `TriggerPipeline`, `GetPipeline`, `ListPipelines`, `CancelPipeline`, `RetryJob`, `GetJob`, `StreamJobLog` (server stream, follows a running job), `ValidateConfig` | dash-api; git2-mcp |
+| `PipelineService` (9090) | `TriggerPipeline`, `GetPipeline`, `ListPipelines`, `CancelPipeline`, `RetryJob`, `GetJob`, `StreamJobLog` (server stream, follows a running job), `ValidateConfig`, `ListArtifacts`, `DownloadArtifact` (server stream) | dash-api; git2-mcp |
 | `RunnerAdminService` (9090) | `CreateRegistrationToken`, `ListRunners`, `GetRunner`, `UpdateRunner` (pause), `DeleteRunner`, `ListRunningJobs`, `GetOverview` | admin-api (console) |
 | `SecretService` (9090) | `SetSecret`, `ListSecrets` (names only), `DeleteSecret` | admin-api (instance), dash-api (repository) |
 | `events.v1.EventSink` (9090) | `Deliver` | git-svc's relay: `git.v1.RepositoryPushed` |
-| `RunnerService` (9091) | `RegisterRunner`, `RequestJob`, `UpdateJob` (heartbeat and result), `AppendLog`, `GetJobSource` (server stream) | git2-runner |
+| `RunnerService` (9091) | `RegisterRunner`, `RequestJob`, `UpdateJob` (heartbeat and result), `AppendLog`, `GetJobSource` (server stream), `UploadArtifact` (client stream) | git2-runner |
 
 **Events out** (`ci_svc.outbox` → `EventSink` subscribers): `ci.v1.PipelineCreated`, `ci.v1.PipelineFinished` (drives the status on merge requests) and `ci.v1.JobFinished`. Payloads are canonical protobuf JSON; delivery is at least once, so receivers drop duplicates by `event_id`.
 
@@ -267,14 +278,16 @@ Every process can die, including Redis, and the instance can be restored from la
 
 | Attribute | How the design meets it |
 |---|---|
-| Security | Build hosts are untrusted: no DSN, key or Git credentials on them. Each job gets its own container, network and volume, never privileged, never the Docker socket. Runner tokens and registration tokens are stored hashed; secrets are encrypted at rest, write-only through the API, and masked in logs. Registration is rate-limited per address |
+| Security | Build hosts are untrusted: no DSN, key, bucket or Git credentials on them. Each job gets its own container, network and volume, never privileged, never the Docker socket. Runner tokens and registration tokens are stored hashed; secrets are encrypted at rest, write-only through the API, and masked in logs. Registration is rate-limited per address |
 | Reliability | All state in PostgreSQL, so a restore needs nothing else. At-least-once events with idempotent receivers. Leases end jobs whose runner disappeared |
 | Scalability | ci-svc is stateless and runs as several replicas; `SKIP LOCKED` lets them share the queue. Add build capacity by registering more runners anywhere with outbound network access |
 | Operability | Standard gRPC health checks on both ports (`ci-svc health` in containers); JSON logs; runner and job-container monitoring through `RunnerAdminService`; images for amd64 and arm64 on GHCR |
-| Maintainability | One contract (`ci.v1`) documented for every client, one version note per change, ten ADRs, and tests against real PostgreSQL and Docker in CI |
+| Maintainability | One contract (`ci.v1`) documented for every client, one version note per change, eleven ADRs, and tests against real PostgreSQL and Docker in CI |
 
-## 7. Still to build
+## 7. Artifacts, and what is still to build
 
-- **Artifacts** (WBS-10.4): `UploadArtifact`, `ListArtifacts` and `DownloadArtifact`, stored in the instance bucket under `ci/artifacts/` with an expiry.
+**Artifacts** (WBS-10.4, ADR 0011, in review as git2-runner #64). After a job's script succeeds, the runner copies `/workspace` out of the stopped container and keeps the files that match `artifacts.paths`, as one `artifacts.tar.gz`. It streams the archive to ci-svc with `UploadArtifact`. ci-svc writes it to the instance bucket under `ci/artifacts/<job_id>/`, so a build host never holds bucket credentials, and records it in `ci_svc.artifacts` (migration 013) with a size limit and an expiry. An hourly sweep deletes expired artifacts. Dash lists and downloads them through dash-api.
+
+Still to build:
 - **Caches** (WBS-10.6, optional).
 - **git2-mcp** (WBS-15.1): a read-mostly MCP server whose pipeline tools call `PipelineService` through dash-api.
