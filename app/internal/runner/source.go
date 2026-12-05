@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"os"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -15,8 +17,11 @@ import (
 )
 
 // sourceAttempts is how often the agent asks for a job's files before it
-// fails the job.
-const sourceAttempts = 4
+// fails the job. With the production backoff (1 s doubling to 30 s) the
+// waits add up to about a minute and a half, long enough for git-svc to
+// finish a burst of archives: it writes at most 8 at once and refuses the
+// rest with UNAVAILABLE (git2-codeplane ADR 0016).
+const sourceAttempts = 8
 
 // errLocal marks a failure on the runner's own host while it stores a
 // job's files: asking ci-svc again would not help.
@@ -80,8 +85,9 @@ func (a *Agent) fetchSource(ctx context.Context, log *slog.Logger, jobID string,
 			log.Error("get the job's files", slog.String("err", err.Error()), slog.Int("attempts", attempt))
 			return fail("could not get the commit's files after %d attempts: %s", attempt, status.Convert(err).Message())
 		}
-		log.Warn("get the job's files", slog.String("err", err.Error()), slog.Duration("retry_in", backoff))
-		sleep(ctx, backoff)
+		wait := jitter(backoff)
+		log.Warn("get the job's files", slog.String("err", err.Error()), slog.Duration("retry_in", wait))
+		sleep(ctx, wait)
 		backoff = min(backoff*2, tm.maxBackoff)
 	}
 }
@@ -125,6 +131,17 @@ func retryableSource(code codes.Code) bool {
 		return true
 	}
 	return false
+}
+
+// jitter returns a random wait between half of d and d. The jobs of one
+// stage start together and are refused together when git-svc is busy;
+// without it they would all ask again at the same moment.
+func jitter(d time.Duration) time.Duration {
+	if d <= 1 {
+		return d
+	}
+	half := d / 2
+	return half + rand.N(d-half+1) //nolint:gosec // spreading retries, not a secret
 }
 
 // removeSource closes and deletes a downloaded archive.
