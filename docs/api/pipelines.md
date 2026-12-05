@@ -12,6 +12,8 @@ On ci-svc's **internal port** (`:9090`). For dash-api (pipeline views, logs, the
 | `GetJob` | `id` → `job` (any attempt) | `INVALID_ARGUMENT`, `NOT_FOUND` |
 | [`StreamJobLog`](#streamjoblog) | `job_id`, `offset`, `follow` → stream of `offset` + `data` | `INVALID_ARGUMENT`, `NOT_FOUND` |
 | [`ValidateConfig`](#validateconfig) | `content` → `valid`, `errors` | `INVALID_ARGUMENT` (over 256 KiB) |
+| [`ListArtifacts`](#artifacts) | `job_id` → `artifacts` | `INVALID_ARGUMENT`, `NOT_FOUND` |
+| [`DownloadArtifact`](#artifacts) | `job_id`, `name` → stream of `data` | `INVALID_ARGUMENT`, `NOT_FOUND`, `FAILED_PRECONDITION`, `UNAVAILABLE` |
 
 ## Pipelines and jobs
 
@@ -202,3 +204,31 @@ grpcurl -plaintext -d '{"content": "build:\n  image: alpine\n  scrpt: make\n"}' 
 ```
 
 `valid` is true (and `errors` empty) for a valid file. Error messages are safe to show.
+
+## Artifacts
+
+A job whose `.git2-ci.yml` has `artifacts.paths` keeps the matching files of its workspace **when its script succeeded** ([ci-yaml.md → Artifacts](ci-yaml.md#artifacts)). In v0 that is one file per job attempt, `artifacts.tar.gz`: a gzip-compressed tar with paths relative to the workspace. ci-svc keeps it in the instance bucket until `expires_at`.
+
+**`ListArtifacts`** (`job_id`) returns the attempt's artifacts that have not expired, sorted by name: an empty list when the job kept none (no `artifacts.paths`, the script failed, nothing matched, or ci-svc has no bucket).
+
+`Artifact`: `job_id`, `name`, `size_bytes`, `sha256` (lowercase hex), `created_at`, `expires_at`.
+
+**`DownloadArtifact`** (`job_id`, `name`) streams the bytes in pieces of at most 64 KiB. The download is complete only when the stream ends `OK`.
+
+| Code | When |
+|---|---|
+| `INVALID_ARGUMENT` | `job_id` is not a UUID, or `name` is empty |
+| `NOT_FOUND` | no such job or artifact, it expired, or its bytes are gone from the bucket (for example after a restore onto an older bucket) |
+| `FAILED_PRECONDITION` | ci-svc has no bucket configured (`GIT2_CISVC_BUCKET_URL`) |
+| `UNAVAILABLE` | the bucket could not be read; try again |
+
+```sh
+grpcurl -plaintext -d '{"job_id": "<job-id>"}' localhost:9090 ci.v1.PipelineService/ListArtifacts
+```
+
+```json
+{"artifacts": [{"jobId": "<job-id>", "name": "artifacts.tar.gz", "sizeBytes": "48213",
+  "sha256": "9f86d0…", "createdAt": "2026-12-05T14:02:53Z", "expiresAt": "2027-01-04T14:02:53Z"}]}
+```
+
+**For Dash:** show a "Download artifacts" link on a job when `ListArtifacts` is not empty, with the size and the expiry. dash-api checks that the user may read the repository, then streams `DownloadArtifact` to the browser as `application/gzip` with `Content-Disposition: attachment; filename="<job name>-artifacts.tar.gz"`. Each attempt of a retried job has its own artifacts: list them by the attempt's `job_id`.

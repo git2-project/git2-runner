@@ -27,7 +27,7 @@ Run as many runners as you have build hosts; they only need network access to ci
 
 ## Status
 
-On the 9-week plan in the [org README](https://github.com/git2-project). A push to git-svc starts its pipelines; runners run the jobs stage by stage in containers with the commit's files, stream the log, mask secrets, and retry; ci-svc delivers its events and reports runner health. ci-svc is in git2-deploy's Compose stack (`--profile ci`), and the images are on GHCR. Not yet: artifacts (#21) and caches (WBS-10.6). How to use it: [docs/guide/](docs/guide/README.md). What's new: [docs/version_notes/overview.md](docs/version_notes/overview.md).
+On the 9-week plan in the [org README](https://github.com/git2-project). A push to git-svc starts its pipelines; runners run the jobs stage by stage in containers with the commit's files, stream the log, mask secrets, and retry; ci-svc delivers its events and reports runner health. ci-svc is in git2-deploy's Compose stack (`--profile ci`), and the images are on GHCR. Jobs keep artifacts in the instance bucket. Not yet: caches (WBS-10.6). How to use it: [docs/guide/](docs/guide/README.md). What's new: [docs/version_notes/overview.md](docs/version_notes/overview.md).
 
 ## Development
 

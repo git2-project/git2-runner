@@ -265,7 +265,7 @@ app/                       Go module root: github.com/git2-project/git2-runner/a
 migrations/                copy of our git2 migration, for tests (ADR 0009)
 ```
 
-Still to come: `internal/cisvc/blob/` (bucket, W6) and a codeplane client in `source/` (A-03).
+Since 5 Dec: `internal/cisvc/blob/` (the instance bucket under `ci/`) and `internal/cisvc/artifacts/` (ADR 0011); `source/` reads from git-svc (A-03, A-04).
 
 A Go module in a subdirectory is tagged with the directory as a prefix (`app/v0.1.0`), and then `go get github.com/git2-project/git2-runner/app@v0.1.0` works. Two binaries keep database code out of the runner; `go list -deps ./cmd/git2-runner` shows no pgx and no Redis client.
 
