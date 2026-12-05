@@ -1,0 +1,6 @@
+# The smallest useful pipeline: one job, any image with /bin/sh.
+check-links:
+  image: alpine:3.20
+  script:
+    - test -f README.md
+    - echo "commit $CI_COMMIT_SHA on $CI_COMMIT_REF_NAME"
