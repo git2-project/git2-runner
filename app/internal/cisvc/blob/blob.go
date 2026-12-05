@@ -31,9 +31,28 @@ func Open(ctx context.Context, rawURL string) (*Bucket, error) {
 	if err != nil || (u.Scheme != "file" && u.Scheme != "s3") {
 		return nil, errors.New("open bucket: the URL must start with file:// or s3://")
 	}
-	b, err := blob.OpenBucket(ctx, rawURL)
+	b, err := blob.OpenBucket(ctx, withDefaults(u).String())
 	if err != nil {
 		return nil, errors.New("open bucket: " + u.Scheme + " bucket could not be opened; check the URL's path, name and options")
 	}
 	return blob.PrefixedBucket(b, Prefix), nil
+}
+
+// withDefaults adds the directory driver's safe options unless the URL
+// sets them: temporary files next to the final object rather than in
+// os.TempDir, whose rename into the bucket fails across mounts (a tmpfs
+// /tmp and a volume, as in Compose); and the directory created if missing.
+func withDefaults(u *url.URL) *url.URL {
+	if u.Scheme != "file" {
+		return u
+	}
+	out := *u
+	q := out.Query()
+	for _, k := range []string{"no_tmp_dir", "create_dir"} {
+		if !q.Has(k) {
+			q.Set(k, "true")
+		}
+	}
+	out.RawQuery = q.Encode()
+	return &out
 }

@@ -21,16 +21,22 @@ import (
 	"github.com/git2-project/git2-runner/app/internal/cisvc/testdb"
 )
 
-// buckets returns a fresh directory bucket and the same bucket under the
-// "ci/" prefix, as ci-svc opens it.
+// buckets returns a fresh directory bucket, and a second view of the same
+// directory under the "ci/" prefix, as ci-svc opens it. PrefixedBucket
+// takes over the bucket it wraps, so the two are opened separately.
 func buckets(t *testing.T) (raw, ci *blob.Bucket) {
 	t.Helper()
-	raw, err := fileblob.OpenBucket(t.TempDir(), nil)
-	if err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	open := func() *blob.Bucket {
+		b, err := fileblob.OpenBucket(dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
-	t.Cleanup(func() { _ = raw.Close() })
-	return raw, blob.PrefixedBucket(raw, "ci/")
+	raw, ci = open(), blob.PrefixedBucket(open(), "ci/")
+	t.Cleanup(func() { _ = raw.Close(); _ = ci.Close() })
+	return raw, ci
 }
 
 // runningJob writes a runner and a pipeline with one job that the runner
@@ -137,8 +143,8 @@ func TestStoreRefusesTooLargeAndKeepsNothing(t *testing.T) {
 	if list, err := s.List(ctx, job); err != nil || len(list) != 0 {
 		t.Errorf("listed %v, %v; want nothing", list, err)
 	}
-	if ok, _ := raw.Exists(ctx, "ci/artifacts/"+job.String()+"/"+Name); ok {
-		t.Error("the refused upload left an object in the bucket")
+	if ok, err := raw.Exists(ctx, "ci/artifacts/"+job.String()+"/"+Name); err != nil || ok {
+		t.Errorf("the refused upload left an object in the bucket (%v)", err)
 	}
 	// Exactly the limit is fine.
 	if _, err := s.Store(ctx, job, time.Hour, strings.NewReader("1234")); err != nil {
@@ -169,8 +175,8 @@ func TestExpireDeletesBytesAndRow(t *testing.T) {
 	if _, err := s.Expire(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := raw.Exists(ctx, "ci/artifacts/"+job.String()+"/"+Name); ok {
-		t.Error("the expired artifact's bytes are still in the bucket")
+	if ok, err := raw.Exists(ctx, "ci/artifacts/"+job.String()+"/"+Name); err != nil || ok {
+		t.Errorf("the expired artifact's bytes are still in the bucket (%v)", err)
 	}
 	var rows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM ci_svc.artifacts WHERE job_id = $1`, job).Scan(&rows); err != nil || rows != 0 {

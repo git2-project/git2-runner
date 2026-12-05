@@ -170,11 +170,12 @@ func newEnv(t *testing.T, mode testdb.Mode) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = raw.Close() })
+	bucket := blob.PrefixedBucket(raw, "ci/") // takes over raw
+	t.Cleanup(func() { _ = bucket.Close() })
 	deps := Deps{
 		Pipelines: pipelines, Runners: runners.NewService(pool), Secrets: secretSvc, Inbox: inboxSvc,
 		Source: src, SourceMax: testSourceMax, Log: log,
-		Artifacts: artifacts.NewService(pool, blob.PrefixedBucket(raw, "ci/"), testArtifactMax, log),
+		Artifacts: artifacts.NewService(pool, bucket, testArtifactMax, log),
 	}
 
 	e := &env{pool: pool, src: src, pipelines: pipelines, inbox: inboxSvc, tag: "t-" + randHex(6)}
