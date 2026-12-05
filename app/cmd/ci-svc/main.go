@@ -3,7 +3,12 @@
 //
 // Usage:
 //
-//	ci-svc [serve]
+//	ci-svc [serve]   run the service
+//	ci-svc health    exit 0 if the service on this host is serving
+//
+// health is for container health checks in images without a shell: it
+// asks the standard gRPC health service on GIT2_CISVC_GRPC_ADDR's port at
+// 127.0.0.1, and needs no other variable.
 //
 // Configuration comes from environment variables; see package config. The
 // database schema comes from the git2 repo's migrations: ci-svc checks
@@ -55,8 +60,11 @@ func main() {
 
 func run(args []string) int {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(args) > 0 && args[0] == "health" {
+		return healthCommand(args[1:], os.Stderr)
+	}
 	if len(args) > 0 && args[0] != "serve" {
-		log.Error("unknown command", slog.String("command", args[0]), slog.String("usage", "ci-svc [serve]"))
+		log.Error("unknown command", slog.String("command", args[0]), slog.String("usage", "ci-svc [serve|health]"))
 		return 2
 	}
 	cfg, err := config.Load()
@@ -142,6 +150,9 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	defer stopRelay()
+	// Delivered events leave the outbox after a week, as handled ones leave
+	// the inbox.
+	go relay.RunPruner(ctx, pool, log, relay.KeepPublished)
 
 	deps := server.Deps{
 		Pipelines:     pipelines,

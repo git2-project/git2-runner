@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [5 Dec](2026/12/05_12.md) | `ci-svc health`: a container health check without a shell or `grpc_health_probe` (Deploy switches to it after git2-deploy#34). Delivered events leave `ci_svc.outbox` after 7 days. The runner asks a busy git-svc for a job's files for about 90 s, with jitter (git2-codeplane#36). | Deploy, Codeplane | 🟠 Action |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |
