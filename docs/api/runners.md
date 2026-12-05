@@ -134,9 +134,9 @@ The `git2-runner` image ([config.md → Images](config.md#images)) runs as user 
 ```sh
 docker volume create git2-runner
 # Register once
-docker run --rm -v git2-runner:/etc/git2-runner <registry>/git2-runner:<tag>   register -url https://<instance>:9091 -token <registration-token> -labels linux,docker
+docker run --rm -v git2-runner:/etc/git2-runner ghcr.io/git2-project/git2-runner:<tag>   register -url https://<instance>:9091 -token <registration-token> -labels linux,docker
 # Run, with the host's Docker socket and its group
-docker run -d --name git2-runner --restart unless-stopped   -v git2-runner:/etc/git2-runner -v /var/run/docker.sock:/var/run/docker.sock   --group-add "$(stat -c %g /var/run/docker.sock)" <registry>/git2-runner:<tag>
+docker run -d --name git2-runner --restart unless-stopped   -v git2-runner:/etc/git2-runner -v /var/run/docker.sock:/var/run/docker.sock   --group-add "$(stat -c %g /var/run/docker.sock)" ghcr.io/git2-project/git2-runner:<tag>
 ```
 
 Instead of the socket you can set `DOCKER_HOST` to a Docker-in-Docker daemon. The runner never bind-mounts host paths into jobs, so both work.

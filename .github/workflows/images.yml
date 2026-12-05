@@ -1,0 +1,69 @@
+# Publishes the ci-svc and git2-runner images to GitHub Container Registry
+# (WBS-13.4, #40), for amd64 and arm64:
+#   - every push to main:  :main and :sha-<short sha>
+#   - every tag vX.Y.Z:    :X.Y.Z, :X.Y and :latest
+# Compose and Helm in git2-deploy use these names (ghcr.io/git2-project/
+# ci-svc, ghcr.io/git2-project/git2-runner). Pull requests only build the
+# images, in ci.yml.
+name: images
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [ci-svc, git2-runner]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/git2-project/${{ matrix.target }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: |
+            latest=${{ startsWith(github.ref, 'refs/tags/v') }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.target }}
+            org.opencontainers.image.description=git2 ${{ matrix.target }} (git2-runner)
+      - name: build and push ${{ matrix.target }}
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # The runner reports this to ci-svc (RegisterRunner, version).
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          provenance: false
