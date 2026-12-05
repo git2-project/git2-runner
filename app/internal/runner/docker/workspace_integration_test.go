@@ -117,3 +117,59 @@ func TestRunRefusesBadSource(t *testing.T) {
 		t.Errorf("the script ran with a refused workspace:\n%s", log)
 	}
 }
+
+// Collect gets the working directory as Docker copies it out, with files
+// the script wrote under "workspace/", and only after the script exited 0.
+func TestRunCollectsTheWorkspace(t *testing.T) {
+	e := newExecutor(t)
+	for _, tc := range []struct {
+		name    string
+		script  []string
+		collect bool
+	}{
+		{"script succeeded", []string{"mkdir -p bin", "echo built > bin/app"}, true},
+		{"script failed", []string{"mkdir -p bin", "echo built > bin/app", "false"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var names []string
+			body := ""
+			collected := false
+			var out buffer
+			res := e.Run(t.Context(), runner.Spec{
+				JobID:  uuid.NewString(),
+				Image:  image,
+				Script: runner.BuildScript(tc.script),
+				Collect: func(r io.Reader) error {
+					collected = true
+					tr := tar.NewReader(r)
+					for {
+						h, err := tr.Next()
+						if err == io.EOF {
+							return nil
+						}
+						if err != nil {
+							return err
+						}
+						names = append(names, h.Name)
+						if h.Name == "workspace/bin/app" {
+							b, _ := io.ReadAll(tr)
+							body = string(b)
+						}
+					}
+				},
+			}, &out)
+			if collected != tc.collect {
+				t.Fatalf("Collect called = %v, want %v (result %+v)\n%s", collected, tc.collect, res, out.String())
+			}
+			if !tc.collect {
+				return
+			}
+			if res.ExitCode != 0 || res.Failure != civ1.JobFailureReason_JOB_FAILURE_REASON_UNSPECIFIED {
+				t.Fatalf("result = %+v\n%s", res, out.String())
+			}
+			if body != "built\n" {
+				t.Errorf("workspace/bin/app = %q, want %q; entries %q", body, "built\n", names)
+			}
+		})
+	}
+}

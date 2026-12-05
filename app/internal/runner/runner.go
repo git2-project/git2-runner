@@ -144,6 +144,11 @@ type Spec struct {
 	// users pushed: an executor must refuse entries that leave the
 	// directory. Nil means an empty working directory.
 	Source io.Reader
+	// Collect, when set, is called once the script exited 0, with a tar
+	// of the working directory as Docker's copy returns it (entries under
+	// "workspace/"), before the job is cleaned up. An error fails the job
+	// as RUNNER_SYSTEM_FAILURE.
+	Collect func(workspace io.Reader) error
 }
 
 // Result is how a job ended. Failure is set when the job failed for a

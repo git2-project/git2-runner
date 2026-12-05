@@ -154,9 +154,22 @@ func (a *Agent) RunJob(ctx context.Context, job *civ1.JobAssignment) {
 		if src != nil {
 			spec.Source = src
 		}
+		var artifacts *artifactCollector
+		if paths := job.GetArtifactPaths(); len(paths) > 0 {
+			artifacts = newArtifactCollector(paths)
+			spec.Collect = artifacts.collect
+			defer artifacts.remove()
+		}
 		res = a.Executor.Run(runCtx, spec, out)
 		if src != nil {
 			removeSource(src)
+		}
+		// Artifacts go up while heartbeats still run, and only after the
+		// script succeeded.
+		if artifacts != nil && res.ExitCode == 0 && res.Failure == civ1.JobFailureReason_JOB_FAILURE_REASON_UNSPECIFIED && runCtx.Err() == nil {
+			if failed := a.uploadArtifacts(runCtx, log, job.GetJobId(), artifacts, out); failed != nil {
+				res = *failed
+			}
 		}
 	}
 	cause := context.Cause(jobCtx)

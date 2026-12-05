@@ -136,3 +136,13 @@ func cleanName(name string) (string, bool) {
 	}
 	return clean, true
 }
+
+// collect hands a tar of the job's working directory to fn.
+func (e *Executor) collect(ctx context.Context, containerID string, fn func(io.Reader) error) error {
+	res, err := e.cli.CopyFromContainer(ctx, containerID, client.CopyFromContainerOptions{SourcePath: workdir})
+	if err != nil {
+		return fmt.Errorf("copy the workspace out: %w", err)
+	}
+	defer func() { _ = res.Content.Close() }()
+	return fn(res.Content)
+}
