@@ -50,6 +50,7 @@ Health: the standard gRPC health service on both ports (`grpc.health.v1.Health/C
     retries: 6
     start_period: 10s
   ```
+- **Registration tokens:** `ci-svc registration-token` prints one, for an operator without the console ([runners.md → Installing a runner](runners.md#installing-a-runner)).
 - **In Kubernetes:** the native gRPC probe on 9090 (`grpc: {port: 9090}`), or `exec: {command: [/usr/local/bin/ci-svc, health]}`.
 - `grpc_health_probe -addr=:9090` works too, in an image that has it.
 
