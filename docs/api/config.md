@@ -76,9 +76,9 @@ Only ci-svc connects, never runners. Keys and channels all start with `ci:`: the
 | When | Tags | Use it for |
 |---|---|---|
 | every push to `main` | `:main`, `:sha-<7-char sha>` | integration and development instances; `:sha-…` pins one build |
-| every release tag `vX.Y.Z` | `:X.Y.Z`, `:X.Y`, `:latest` | installs: pin `:X.Y.Z` |
+| every release tag `vX.Y.Z` | `:X.Y.Z`, `:X.Y`, `:sha-<7-char sha>`, and `:latest` unless it is a pre-release (`vX.Y.Z-rc.1`) | installs: pin `:X.Y.Z` |
 
-Both tags of one push are the same image, for both platforms (one manifest list). The packages are public, so pulling needs no login: GitHub creates a package as private on its first publish, and an org owner switches it to public once.
+All tags of one push are the same image, for both platforms (one manifest list). A runner built from a release reports its version (`0.5.0`); one built from `main` reports `main-<7-char sha>`. The packages are public, so pulling needs no login: GitHub creates a package as private on its first publish, and an org owner switches it to public once (the organization must allow public packages).
 
 | Target | Name | Runs as | Ports | Volumes |
 |---|---|---|---|---|
