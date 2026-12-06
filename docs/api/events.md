@@ -15,6 +15,7 @@ ci-svc publishes domain events through its outbox, in the team's format (the sam
   - Every ci-svc replica runs a relay. They claim disjoint rows (`FOR UPDATE SKIP LOCKED`), so replicas don't send the same event twice. Duplicates still happen after a crash or while one of several subscribers keeps failing.
   - With `GIT2_CISVC_EVENT_SINKS` empty, the relay is off and events wait in `ci_svc.outbox`. Nothing is lost: the backlog goes out once a subscriber is configured.
   - Delivery is **at least once**: you may see an event twice, so drop duplicates by `event_id`.
+  - **Delivered events are deleted after 7 days**, once an hour, in batches of 1,000, as the inbox deletes events it handled a week ago. An event that was never delivered stays, however old. So `ci_svc.outbox` is not a history: read pipelines and jobs through `PipelineService`.
 - Order is not guaranteed across pipelines. Within one pipeline, `PipelineCreated` is written before any `JobFinished`, and `PipelineFinished` after the last `JobFinished`, but delivery may still reorder them. Use `occurred_at` and the status, not arrival order.
 
 | Column | Content |

@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -106,7 +107,7 @@ func TestRunJobSourceFailures(t *testing.T) {
 		{"commit gone", status.Error(codes.FailedPrecondition, "the job's commit is no longer in its repository"), 1,
 			"could not get the commit's files: the job's commit is no longer in its repository"},
 		{"never reachable", status.Error(codes.Unavailable, "no git-svc"), sourceAttempts,
-			"could not get the commit's files after 4 attempts: no git-svc"},
+			fmt.Sprintf("could not get the commit's files after %d attempts: no git-svc", sourceAttempts)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -168,6 +169,23 @@ func TestByteSize(t *testing.T) {
 	for n, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1024: "1.0 KiB", 12_595: "12.3 KiB", 4 << 20: "4.0 MiB"} {
 		if got := byteSize(n); got != want {
 			t.Errorf("byteSize(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestJitterStaysBetweenHalfAndWhole(t *testing.T) {
+	t.Parallel()
+	for _, d := range []time.Duration{0, 1, 2, time.Millisecond, time.Second, 30 * time.Second} {
+		seen := map[time.Duration]bool{}
+		for range 200 {
+			got := jitter(d)
+			if got < d/2 || got > d {
+				t.Fatalf("jitter(%v) = %v, want between %v and %v", d, got, d/2, d)
+			}
+			seen[got] = true
+		}
+		if d >= time.Millisecond && len(seen) < 2 {
+			t.Errorf("jitter(%v) always gave the same wait: the jobs of a stage would retry together", d)
 		}
 	}
 }

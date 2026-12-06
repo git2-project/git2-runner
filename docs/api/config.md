@@ -39,7 +39,19 @@ At startup ci-svc:
 3. connects to Redis if configured. An unreachable Redis is only a warning; ci-svc keeps retrying and works without it;
 4. serves both ports.
 
-Health: the standard gRPC health service on both ports (`grpc.health.v1.Health/Check`, service `""`), `SERVING` while ci-svc serves, `NOT_SERVING` during shutdown. Use it for liveness and readiness probes (`grpc_health_probe -addr=:9090`, or Kubernetes' `grpc:` probe). A Redis outage never makes ci-svc unready.
+Health: the standard gRPC health service on both ports (`grpc.health.v1.Health/Check`, service `""`), `SERVING` while ci-svc serves, `NOT_SERVING` during shutdown. Use it for liveness and readiness probes. A Redis outage never makes ci-svc unready.
+
+- **In a container:** `ci-svc health` asks that service at `127.0.0.1` on the port of `GIT2_CISVC_GRPC_ADDR` (default 9090) and exits 0 only for `SERVING`, within 3 s. It reads no other variable, so the check never fails on a setting only the service needs. `-addr host:port` checks another address. The image has no shell, so write the check in exec form:
+  ```yaml
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/ci-svc", "health"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 10s
+  ```
+- **In Kubernetes:** the native gRPC probe on 9090 (`grpc: {port: 9090}`), or `exec: {command: [/usr/local/bin/ci-svc, health]}`.
+- `grpc_health_probe -addr=:9090` works too, in an image that has it.
 
 ## Database
 
@@ -86,7 +98,7 @@ ci-svc:
   # 9090 stays on the instance network. Publish 9091 only to the build hosts.
 ```
 
-- Health: the images have no shell, so there is no `HEALTHCHECK`. In Kubernetes use the native gRPC probe on `9090`. In Compose, leave it out, or add `grpc_health_probe` in a later image.
+- Health: the images have no shell, so there is no `HEALTHCHECK` in the image. In Compose use `ci-svc health` in exec form ([above](#startup-health-and-readiness)); in Kubernetes the native gRPC probe on `9090`.
 - The runner image is described in [runners.md → In a container](runners.md#in-a-container).
 
 ## Backup and restore
