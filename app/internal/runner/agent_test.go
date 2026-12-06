@@ -114,11 +114,27 @@ func TestRunJobTimeout(t *testing.T) {
 func TestRunJobCanceled(t *testing.T) {
 	t.Parallel()
 	f := newFakeCI(t)
-	f.heartbeat = func(n int) (*civ1.UpdateJobResponse, error) {
-		return &civ1.UpdateJobResponse{CancelRequested: n == 2}, nil
+	// ci-svc asks to cancel on the first heartbeat once the script runs;
+	// under load an earlier cancel could end the job before the executor
+	// is called.
+	started := make(chan struct{})
+	var canceled bool   // under f.mu
+	var afterCancel int // heartbeats after the cancel, under f.mu
+	f.heartbeat = func(int) (*civ1.UpdateJobResponse, error) {
+		select {
+		case <-started:
+		default:
+			return &civ1.UpdateJobResponse{}, nil
+		}
+		if canceled {
+			afterCancel++
+		}
+		canceled = true
+		return &civ1.UpdateJobResponse{CancelRequested: true}, nil
 	}
 	var stopped error
 	a := newTestAgent(f, execFunc(func(ctx context.Context, _ Spec, _ io.Writer) Result {
+		close(started)
 		<-ctx.Done()
 		stopped = ctx.Err()
 		return Result{ExitCode: -1}
@@ -128,8 +144,11 @@ func TestRunJobCanceled(t *testing.T) {
 	if !errors.Is(stopped, context.Canceled) {
 		t.Errorf("the job's context ended with %v, want canceled", stopped)
 	}
-	if n := f.heartbeats(); n != 2 {
-		t.Errorf("%d heartbeats, want 2: none after the cancel", n)
+	f.mu.Lock()
+	extra := afterCancel
+	f.mu.Unlock()
+	if extra != 0 {
+		t.Errorf("%d heartbeats after the cancel, want none", extra)
 	}
 	// ci-svc wants FAILED and records CANCELED; fakeCI checks the rest.
 	final := onlyFinal(t, f)
@@ -156,8 +175,22 @@ func TestRunJobLost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFakeCI(t)
-			var lost bool // shared by the hooks, under f.mu
+			// The job is lost only once the executor runs: under load, a
+			// heartbeat could otherwise end it while its files are fetched,
+			// before the executor is ever called.
+			started := make(chan struct{})
+			var startOnce sync.Once
+			var lost bool     // shared by the hooks, under f.mu
+			var afterLost int // heartbeats after the one that lost the job
 			f.heartbeat = func(int) (*civ1.UpdateJobResponse, error) {
+				select {
+				case <-started:
+				default:
+					return &civ1.UpdateJobResponse{}, nil
+				}
+				if lost {
+					afterLost++
+				}
 				lost = true
 				return nil, status.Error(tc.heartbeat, "job gone")
 			}
@@ -169,6 +202,7 @@ func TestRunJobLost(t *testing.T) {
 			}
 			var stopped error
 			a := newTestAgent(f, execFunc(func(ctx context.Context, _ Spec, out io.Writer) Result {
+				startOnce.Do(func() { close(started) })
 				for ctx.Err() == nil {
 					fmt.Fprintln(out, "working")
 					time.Sleep(time.Millisecond)
@@ -181,8 +215,11 @@ func TestRunJobLost(t *testing.T) {
 			if !errors.Is(stopped, context.Canceled) {
 				t.Errorf("the job's context ended with %v, want canceled", stopped)
 			}
-			if n := f.heartbeats(); n != 1 {
-				t.Errorf("%d heartbeats, want 1", n)
+			f.mu.Lock()
+			extra := afterLost
+			f.mu.Unlock()
+			if extra != 0 {
+				t.Errorf("%d heartbeats after ci-svc took the job away, want none", extra)
 			}
 			if finals := f.finalCalls(); len(finals) != 0 {
 				t.Errorf("reported a job ci-svc took away: %v", finals[0].req)
