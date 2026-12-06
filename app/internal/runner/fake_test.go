@@ -78,8 +78,14 @@ type fakeCI struct {
 	// the error that ends the stream (nil for a clean end). Unset, the
 	// stream ends at once, cleanly.
 	source func(n int) ([][]byte, error)
+	// upload answers UploadArtifact call n (from 1), after the whole
+	// stream arrived. Unset, it stores the artifact.
+	upload func(n int) error
 
 	mu         sync.Mutex
+	uploads    int      // UploadArtifact calls
+	uploaded   [][]byte // the bytes of each call
+	uploadJobs []string // the job_id of each call's first message
 	requests   int
 	healths    []*civ1.RunnerHealth   // the health sent with each RequestJob
 	samples    []*civ1.ContainerStats // the sample sent with each heartbeat
@@ -346,4 +352,50 @@ func within(t *testing.T, what string, fn func()) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("%s did not return", what)
 	}
+}
+
+func (f *fakeCI) UploadArtifact(ctx context.Context, _ ...grpc.CallOption) (grpc.ClientStreamingClient[civ1.UploadArtifactRequest, civ1.UploadArtifactResponse], error) {
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
+	}
+	return &fakeUploadStream{f: f, ctx: ctx}, nil
+}
+
+// fakeUploadStream is one UploadArtifact stream of fakeCI.
+type fakeUploadStream struct {
+	grpc.ClientStream // unused: the agent only calls Send and CloseAndRecv
+	f                 *fakeCI
+	ctx               context.Context
+	jobID             string
+	data              []byte
+	sent              int
+}
+
+func (s *fakeUploadStream) Send(req *civ1.UploadArtifactRequest) error {
+	if err := s.ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	if s.sent == 0 {
+		s.jobID = req.GetJobId()
+	}
+	s.sent++
+	s.data = append(s.data, req.GetData()...)
+	return nil
+}
+
+func (s *fakeUploadStream) CloseAndRecv() (*civ1.UploadArtifactResponse, error) {
+	f := s.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uploads++
+	f.uploaded = append(f.uploaded, s.data)
+	f.uploadJobs = append(f.uploadJobs, s.jobID)
+	if f.upload != nil {
+		if err := f.upload(f.uploads); err != nil {
+			return nil, err
+		}
+	}
+	return &civ1.UploadArtifactResponse{Artifact: &civ1.Artifact{
+		JobId: s.jobID, Name: "artifacts.tar.gz", SizeBytes: int64(len(s.data)),
+	}}, nil
 }

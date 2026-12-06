@@ -10,6 +10,8 @@ package testdb
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -80,9 +82,18 @@ func Open(t testing.TB, mode Mode) *pgxpool.Pool {
 // PostgreSQL's catalog, so Migrate takes this lock first.
 const migrationLock = 0x63695f737663 // "ci_svc"
 
+// appliedTable records which migration files (and which content) this
+// test database already has. Only tests use it; it is not ci-svc's schema.
+const appliedTable = "public.git2_runner_test_migrations"
+
 // Migrate applies every file in the repo's migrations/ directory in name
-// order, each in its own transaction, as git2's runner does. The files are
-// idempotent, so applying them again changes nothing.
+// order, each in its own transaction, as git2's runner does, and skips a
+// file this database already has with the same content. Re-applying is
+// harmless for the data but not for the locks: an ALTER TABLE takes an
+// exclusive lock, and while another package's tests hold row locks, two
+// such locks in a different order deadlock. go test runs packages in
+// parallel, so after the first package has migrated, the others must not
+// take those locks again.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	dir, err := migrationsDir()
 	if err != nil {
@@ -98,6 +109,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	slices.Sort(files)
 
+	if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS `+appliedTable+` (name text PRIMARY KEY, sha256 text NOT NULL)`); err != nil {
+		return fmt.Errorf("create the applied-migrations table: %w", err)
+	}
 	for _, name := range files {
 		sql, err := fs.ReadFile(fsys, name)
 		if err != nil {
@@ -108,9 +122,23 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(migrationLock)); err != nil {
 				return fmt.Errorf("lock: %w", err)
 			}
+			sum := sha256.Sum256(sql)
+			hash := hex.EncodeToString(sum[:])
+			var have string
+			err := tx.QueryRow(ctx, `SELECT sha256 FROM `+appliedTable+` WHERE name = $1`, name).Scan(&have)
+			if err == nil && have == hash {
+				return nil // applied already, with this content
+			}
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("read applied migrations: %w", err)
+			}
 			// Without arguments pgx uses the simple protocol, which accepts
 			// several statements in one string.
-			_, err := tx.Exec(ctx, string(sql))
+			if _, err := tx.Exec(ctx, string(sql)); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO `+appliedTable+` (name, sha256) VALUES ($1, $2)
+				ON CONFLICT (name) DO UPDATE SET sha256 = EXCLUDED.sha256`, name, hash)
 			return err
 		})
 		if err != nil {

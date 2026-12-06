@@ -9,7 +9,7 @@ For architecture work, read `docs/design/plan.md` (the plan), `docs/decisions/` 
 - **PRs only.** Never commit to `main`. Work on a branch (`feat/…`, `fix/…`, `docs/…`, `chore/…`). Don't push, open PRs or issues, or merge unless asked. Every PR gets one human review.
 - **No migrations at runtime, and their source of truth is git2** (ADR 0009).
   - The schema lives in the git2 repo: `migrations/NNN_ci_<what>.sql`, first line a `-- ` comment, idempotent statements, no Down part. Our schema is `ci_svc`.
-  - Our files so far: `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql` and `007_ci_runner_health.sql` (004 and 005 are auth-svc's, and auth-svc's OIDC settings take the next number after 007). Take the next free number in git2's `migrations/`, and check git2's open PRs too.
+  - Our files so far: `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql`, `007_ci_runner_health.sql` and `013_ci_artifacts.sql` (004 and 005 are auth-svc's; 008 is left for auth-svc's OIDC settings, and 009–012 were taken by open auth and dash PRs on 5 Dec). Take the next free number in git2's `migrations/`, and check git2's open PRs too.
   - This repo keeps a byte-identical copy in `migrations/` at the repo root. Only tests and the devcontainer's test database read it. Change both files together, in a git2 PR and a PR here.
   - ci-svc never changes the schema; it checks its tables at startup. Never edit an applied migration or change the shared DB by hand.
 - **A doc with every change.** If anyone outside this repo can notice a change (proto, event, config, error, limit, behaviour), the same PR updates `docs/api/`, adds a version note and adds a line to `docs/version_notes/overview.md`. The rules are in `docs/CLAUDE.md`.
@@ -27,7 +27,7 @@ Two programs, decided in `docs/decisions/` (0001–0009): **ci-svc** (control pl
 - gRPC with protobuf between services; buf for lint and codegen. REST lives only at git2's gateway.
 - PostgreSQL through pgx/v5, on the team's shared Supabase dev DB. Postgres is the source of truth and the job queue (`FOR UPDATE SKIP LOCKED`).
 - The Redis shared by all git2 services, through go-redis/v9. ci-svc uses it only for wake-ups, live log fan-out and rate limits. There is no message broker.
-- The bucket through `gocloud.dev/blob` (S3-compatible, GCS, Azure, local disk) for logs, artifacts and caches: planned for W6, not in the code yet.
+- The instance bucket through `gocloud.dev/blob` (`file://` and `s3://` drivers), only under the prefix `ci/`: job artifacts since 5 Dec (ADR 0011, `internal/cisvc/blob`, `internal/cisvc/artifacts`). Caches later.
 - The Docker Engine API (`github.com/moby/moby/client`) for job containers, never the `docker` CLI (ADR 0008).
 - `log/slog` JSON logs.
 - Dev tools (buf, protoc plugins, golangci-lint, grpcurl) are pinned in `app/tools.mod` at codeplane's versions and run with `go tool -modfile=tools.mod <tool>` (needs Go 1.26.7+; the devcontainer has 1.26.10).
@@ -42,7 +42,8 @@ app/                    Go module root, all code
   proto/ci/v1/          the gRPC contract (source of truth); gen/go/ holds the generated code (make proto)
   internal/ciyaml       .git2-ci.yml parser, validation and JSON schema (shared by both programs)
   internal/cisvc/...    ci-svc only: config, db, testdb, pipeline, runners, secrets, secretbox,
-                        notify, ratelimit, outbox, inbox, source, server, apierr, page, token
+                        notify, ratelimit, outbox, inbox, relay, source, blob, artifacts,
+                        server, apierr, page, token
   internal/runner       the agent: loop, heartbeats, log shipping, secret masking
   internal/runner/docker  the Docker executor
   Dockerfile            images for ci-svc and git2-runner (amd64, arm64; distroless, non-root)

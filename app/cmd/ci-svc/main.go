@@ -34,6 +34,8 @@ import (
 	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 
+	"github.com/git2-project/git2-runner/app/internal/cisvc/artifacts"
+	cisvcblob "github.com/git2-project/git2-runner/app/internal/cisvc/blob"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/config"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/db"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/inbox"
@@ -158,6 +160,33 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	// the inbox.
 	go relay.RunPruner(ctx, pool, log, relay.KeepPublished)
 
+	// Artifacts go to the instance bucket under "ci/" (A-06). Without a
+	// bucket, or before git2's migration 013 is applied, jobs keep none
+	// and their runners are told so; nothing else depends on them.
+	hasArtifacts, err := db.HasTable(ctx, pool, db.OptionalTables[0])
+	if err != nil {
+		return err
+	}
+	var artifactSvc *artifacts.Service
+	switch {
+	case !hasArtifacts:
+		log.Warn("table ci_svc.artifacts is missing: jobs keep no artifacts until git2's migration 013 is applied and ci-svc restarts")
+	case cfg.BucketURL == "":
+		log.Warn("GIT2_CISVC_BUCKET_URL is not set: jobs keep no artifacts")
+		artifactSvc = artifacts.NewService(pool, nil, cfg.ArtifactMaxBytes, log)
+		go artifactSvc.RunExpiry(ctx, time.Hour)
+	default:
+		bucket, err := cisvcblob.Open(ctx, cfg.BucketURL)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = bucket.Close() }()
+		log.Info("artifacts kept in the bucket", slog.String("prefix", cisvcblob.Prefix),
+			slog.Int64("max_mb", cfg.ArtifactMaxBytes>>20))
+		artifactSvc = artifacts.NewService(pool, bucket, cfg.ArtifactMaxBytes, log)
+		go artifactSvc.RunExpiry(ctx, time.Hour)
+	}
+
 	deps := server.Deps{
 		Pipelines:     pipelines,
 		Runners:       runners.NewService(pool),
@@ -166,6 +195,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		RegisterLimit: ratelimit.New(rdb, "register", 10, time.Minute),
 		Source:        src,
 		SourceMax:     cfg.SourceMaxBytes,
+		Artifacts:     artifactSvc,
 		Log:           log,
 	}
 	var tlsConfig *tls.Config

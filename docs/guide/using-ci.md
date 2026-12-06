@@ -169,6 +169,26 @@ Each job starts in `/workspace` with the files of the pushed commit. It is a cop
 
 A commit's files may be up to 256 MiB (your admin can change this). Each job gets a fresh container, network and volume, all deleted when it ends. Nothing carries over from one job to the next.
 
+## Keep files from a job (artifacts)
+
+Binaries, reports and other files a job made disappear with its container, unless you list them under `artifacts`:
+
+```yaml
+build:
+  image: golang:1.26
+  script: go build -o bin/ ./...
+  artifacts:
+    paths: [bin/, "*.xml"]   # a directory takes everything below it
+    expire_in: 7d            # default 30d
+```
+
+- They are kept only when the script **succeeded**.
+- `*` stays within one directory: `*.xml` matches `report.xml`, not `test/report.xml` (write `test/*.xml`).
+- The job page offers them as one download, `artifacts.tar.gz`, until they expire.
+- If nothing matched, the log says so and the job still passes.
+- If they are larger than your instance's limit (100 MiB by default), the job fails with the reason in the log.
+- Later jobs don't get them yet: each job starts from the commit's files.
+
 ## When a job fails
 
 | Shown as | What happened | What to do |
@@ -198,7 +218,7 @@ A commit's files may be up to 256 MiB (your admin can change this). Each job get
 
 | Feature | Status |
 |---|---|
-| `artifacts` (keep files from a job, download them) | accepted in the file, being built (git2-runner#21) |
+| artifacts passed to later jobs of the pipeline | not yet: each job starts from the commit's files |
 | `cache` (keep files between pipelines) | accepted in the file, not used yet |
 | `rules`, `only`, `except`, `needs`, `services`, manual jobs, `include` | rejected with a clear message. Use the script, as in [Only on some branches](#only-on-some-branches) |
 | private images, building Docker images in a job | not supported |

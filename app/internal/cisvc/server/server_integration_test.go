@@ -16,6 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"gocloud.dev/blob"
+	"gocloud.dev/blob/fileblob"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -27,6 +29,7 @@ import (
 	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
 
 	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/artifacts"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/inbox"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/notify"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/pipeline"
@@ -133,6 +136,9 @@ type env struct {
 // testSourceMax is GetJobSource's limit in the tests.
 const testSourceMax = 200 << 10
 
+// testArtifactMax is UploadArtifact's limit in the tests.
+const testArtifactMax = 300 << 10
+
 var testOptions = pipeline.Options{
 	Lease:      time.Second,
 	LongPoll:   500 * time.Millisecond,
@@ -160,9 +166,16 @@ func newEnv(t *testing.T, mode testdb.Mode) *env {
 	hub := notify.New(nil, log)
 	pipelines := pipeline.NewService(pool, src, secretSvc, hub, log, testOptions)
 	inboxSvc := inbox.NewService(pool, pipelines, hub, log, testInboxOptions)
+	raw, err := fileblob.OpenBucket(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := blob.PrefixedBucket(raw, "ci/") // takes over raw
+	t.Cleanup(func() { _ = bucket.Close() })
 	deps := Deps{
 		Pipelines: pipelines, Runners: runners.NewService(pool), Secrets: secretSvc, Inbox: inboxSvc,
 		Source: src, SourceMax: testSourceMax, Log: log,
+		Artifacts: artifacts.NewService(pool, bucket, testArtifactMax, log),
 	}
 
 	e := &env{pool: pool, src: src, pipelines: pipelines, inbox: inboxSvc, tag: "t-" + randHex(6)}

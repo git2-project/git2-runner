@@ -52,6 +52,8 @@ ci-svc refuses to start, and says why in `docker compose logs ci-svc`, when:
 - git2's migrations 003, 006 or 007 are not applied (the `migrate` service applies them first);
 - `GIT2_CI_SECRETS_KEY` is missing, or is not the key the stored secrets were encrypted with. The message names both keys.
 
+**Artifacts** need a bucket. Set `GIT2_CISVC_BUCKET_URL`: the instance bucket that backups use, either `file:///var/lib/git2/bucket` (a directory, on one machine) or `s3://<bucket>?region=<region>&endpoint=<url>&use_path_style=true` with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. ci-svc writes only under `ci/`. Without it, jobs keep no artifacts and say so in their log. `GIT2_CISVC_ARTIFACT_MAX_MB` (default 100) caps one job's.
+
 **Keep `GIT2_CI_SECRETS_KEY` with your backups.** Every CI secret is encrypted with it; without it they are unreadable. `git2ctl` keeps it in `git2.yaml`, which the backup includes.
 
 ## 2. Add a build host
@@ -118,12 +120,13 @@ Never change these tables by hand; ci-svc owns them.
 
 ## 5. Backup and restore
 
-CI's state is the `ci_svc` schema in PostgreSQL and the key. Both are in git2's nightly snapshot. Build hosts hold nothing worth keeping.
+CI's state is the `ci_svc` schema in PostgreSQL and the key, both in git2's nightly snapshot, plus the artifacts under `ci/` in the instance bucket, which a restore keeps using. Build hosts hold nothing worth keeping.
 
 After a restore:
 - Jobs that were running at backup time fail as **runner lost** within about a minute, and their pipelines finish. Retry them. Pending jobs simply run.
 - Runners registered before the backup reconnect by themselves. Runners registered after it are unknown to the restored database: they stop with "unauthenticated", and you register them again.
 - Pushes made after the backup are not in the restored repositories either, so their pipelines are gone too. Push again.
+- An artifact whose bytes are missing from the bucket shows as not found; nothing else breaks.
 
 ## Troubleshooting
 
@@ -136,4 +139,6 @@ After a restore:
 | A runner logs "unauthenticated" and stops | it was deleted, or registered after the backup you restored. Register it again |
 | Jobs fail as runner system failure before their script | the log says why: git-svc was busy for over 90 s (many large repositories at once; it retries first), or the commit is larger than `GIT2_CISVC_SOURCE_MAX_MB` (default 256) |
 | Jobs fail as image pull failure | the build host can't reach the registry, or the image is private (not supported) |
+| Jobs log "ci-svc keeps no artifacts" | `GIT2_CISVC_BUCKET_URL` is not set |
+| ci-svc stops at startup with "open bucket" | the bucket URL's path, name or options are wrong, or the S3 credentials are missing |
 | A runner can't connect | port 9091 reachable from the build host? `https://` with TLS on 9091, `http://` without; a TLS certificate the build host trusts |

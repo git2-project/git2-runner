@@ -26,6 +26,8 @@ Both log JSON to stdout and stop gracefully on SIGTERM (ci-svc within 20 s; the 
 | `GIT2_CISVC_DEV_CONFIG_DIR` | empty | Development only: read `.git2-ci.yml` from `<dir>/<repository_id>/.git2-ci.yml` instead of git-svc, and give jobs the files of `<dir>/<repository_id>/` as their workspace. Set this or `GIT_SVC_GRPC_ADDR`, not both |
 | `GIT2_CISVC_EVENT_SINKS` | empty | Who receives ci-svc's events ([events.md](events.md#delivery)): `host:port=type|type`, comma-separated, for example `dash-api:9090=ci.v1.PipelineFinished|ci.v1.JobFinished`. The same format as git-svc's `GIT2_GITSVC_EVENT_SINKS`. Types are `ci.v1.PipelineCreated`, `ci.v1.PipelineFinished` and `ci.v1.JobFinished`; anything else stops ci-svc at startup. Each address must serve `events.v1.EventSink` on the instance network. **Empty: the relay is off**, and events wait in the outbox until it is set |
 | `GIT2_CISVC_SOURCE_MAX_MB` | `256` | Largest commit, in MiB (1 to 10240), that ci-svc streams to a runner for a job's workspace. A larger one fails the job before its script runs. The archive passes through ci-svc piece by piece, so the limit costs ci-svc no memory; the runner keeps it in a temporary file while it copies it into the job's volume |
+| `GIT2_CISVC_BUCKET_URL` | empty | The instance bucket, for job artifacts. `file:///var/lib/git2/bucket` (a directory, one machine) or `s3://<bucket>?region=<region>&endpoint=<url>&use_path_style=true` (any S3-compatible store, MinIO included; credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`). ci-svc writes only under the prefix `ci/` (A-06), in `ci/artifacts/<job_id>/`. With `file://`, ci-svc creates the directory if missing and writes its temporary files inside it, so a read-only or tmpfs `/tmp` is fine. **Empty: jobs keep no artifacts**; their runners log a warning and the jobs still succeed. ci-svc refuses to start if the bucket can't be opened. **S3 credentials:** ci-svc's code stays under `ci/`, but the credentials are what limits it: give them a bucket policy for `ci/*` only, so ci-svc can never touch the backups in the same bucket |
+| `GIT2_CISVC_ARTIFACT_MAX_MB` | `100` | Largest artifact of one job, in MiB (1 to 10240). A larger one fails its job with the reason in the log. It streams through ci-svc to the bucket, so the limit costs no memory |
 | `GIT2_CISVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 ci-svc lists every invalid variable at once and exits with code 1. It never logs the DSN, the Redis password or the key.
@@ -34,7 +36,7 @@ ci-svc lists every invalid variable at once and exits with code 1. It never logs
 
 At startup ci-svc:
 
-1. connects to PostgreSQL and **refuses to start if a `ci_svc` table or column is missing**: git2's `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql` or `007_ci_runner_health.sql` has not been applied;
+1. connects to PostgreSQL and **refuses to start if a `ci_svc` table or column is missing**: git2's `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql` or `007_ci_runner_health.sql` has not been applied. Without `013_ci_artifacts.sql` it starts with **artifacts off** and logs a warning; apply it and restart ci-svc to turn them on;
 2. **refuses to start if stored CI secrets were encrypted with a different key** than `GIT2_CI_SECRETS_KEY`, naming both key IDs (`k1:…`): you restored a database without its key;
 3. connects to Redis if configured. An unreachable Redis is only a warning; ci-svc keeps retrying and works without it;
 4. serves both ports.
@@ -56,7 +58,7 @@ Health: the standard gRPC health service on both ports (`grpc.health.v1.Health/C
 
 ## Database
 
-- Schema `ci_svc`, created by `003_ci_pipelines.sql` and extended by `006_ci_inbox_and_attempts.sql` and `007_ci_runner_health.sql` in [git2's `migrations/`](https://github.com/git2-project/git2/tree/dev/main/migrations), applied like the other services' migrations. ci-svc never changes the schema.
+- Schema `ci_svc`, created by `003_ci_pipelines.sql` and extended by `006_ci_inbox_and_attempts.sql`, `007_ci_runner_health.sql` and `013_ci_artifacts.sql` in [git2's `migrations/`](https://github.com/git2-project/git2/tree/dev/main/migrations), applied like the other services' migrations. ci-svc never changes the schema.
 - ci-svc's runtime role needs `USAGE` on the schema, `SELECT, INSERT, UPDATE, DELETE` on its tables, and `USAGE` on `ci_svc.outbox_id_seq`.
 - No session state: it works through transaction poolers.
 
@@ -120,10 +122,11 @@ What the backup must contain for CI:
 |---|---|---|
 | The `ci_svc` schema | the database dump | pipelines, jobs, logs, runners (token hashes), encrypted secrets, outbox |
 | `GIT2_CI_SECRETS_KEY` | the snapshot's secrets, next to the other instance secrets | without it, every CI secret is unreadable; ci-svc refuses to start with the wrong one |
-| The bucket prefix `ci/` | the bucket (from W6) | archived logs, artifacts. `ci/cache/` may be skipped |
+| The bucket prefix `ci/` | the bucket itself (the snapshot keeps using it, or a bucket migration copies it) | job artifacts under `ci/artifacts/`; rows in `ci_svc.artifacts` name them by key, never by URL. `ci/cache/` may be skipped |
 
 What happens after a restore:
 
 - Jobs that were **running** at backup time fail as `RUNNER_LOST` within about a minute, and their pipelines finish. Pending jobs simply run.
 - Runners registered before the backup reconnect by themselves. Runners registered after it get `UNAUTHENTICATED` and must be registered again.
 - Redis starts empty; nothing is lost.
+- An artifact whose row is in the database but whose bytes are not in the bucket (written after the bucket was copied) answers `NOT_FOUND`; nothing breaks. Expired artifacts are deleted hourly, bytes first, then the row.

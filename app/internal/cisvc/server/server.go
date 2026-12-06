@@ -26,6 +26,7 @@ import (
 	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
 
 	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/artifacts"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/inbox"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/pipeline"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/ratelimit"
@@ -49,6 +50,9 @@ type Deps struct {
 	Source source.Archiver
 	// SourceMax caps one job's archive, in bytes.
 	SourceMax int64
+	// Artifacts stores and serves job artifacts. Required; without a
+	// bucket it refuses to store any.
+	Artifacts *artifacts.Service
 	Log       *slog.Logger
 }
 

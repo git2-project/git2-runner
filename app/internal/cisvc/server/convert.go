@@ -135,16 +135,17 @@ func secretToProto(s secrets.Secret) *civ1.Secret {
 
 func assignmentToProto(a *pipeline.Assignment) *civ1.JobAssignment {
 	out := &civ1.JobAssignment{
-		JobId:        a.JobID.String(),
-		PipelineId:   a.PipelineID.String(),
-		RepositoryId: a.RepositoryID.String(),
-		Ref:          a.Ref,
-		CommitSha:    a.CommitSHA,
-		Name:         a.Name,
-		Stage:        a.Stage,
-		Image:        a.Image,
-		Script:       a.Script,
-		Timeout:      durationpb.New(a.Timeout),
+		JobId:         a.JobID.String(),
+		PipelineId:    a.PipelineID.String(),
+		RepositoryId:  a.RepositoryID.String(),
+		Ref:           a.Ref,
+		CommitSha:     a.CommitSHA,
+		Name:          a.Name,
+		Stage:         a.Stage,
+		Image:         a.Image,
+		Script:        a.Script,
+		Timeout:       durationpb.New(a.Timeout),
+		ArtifactPaths: a.ArtifactPaths,
 	}
 	for _, v := range a.Variables {
 		out.Variables = append(out.Variables, &civ1.JobVariable{Name: v.Name, Value: v.Value, Masked: v.Masked})

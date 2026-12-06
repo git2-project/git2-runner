@@ -74,7 +74,7 @@ These GitLab keys are rejected as "not supported in v0": `default`, `include`, `
 | `variables` | no | map | | Environment variables for this job; they override the file's `variables` |
 | `tags` | no | list | none | The job runs only on a runner that has every one of these labels. Up to 20 unique tags, each 1 to 63 characters from `A-Z a-z 0-9 _ . -`. Without tags, any runner can take the job |
 | `timeout` | no | duration | `1h` | The job is stopped and fails with reason `TIMEOUT` after this long. `10s` to `1d` |
-| `artifacts.paths` | with `artifacts` | list of paths | | Files to keep after the job. **Accepted, not stored yet (W6–W7)** |
+| `artifacts.paths` | with `artifacts` | list of paths | | Files to keep after the job, when its script succeeded ([Artifacts](#artifacts)) |
 | `artifacts.expire_in` | no | duration | `30d` | How long to keep them. `1h` to `365d` |
 | `cache.paths` | with `cache` | list of paths | | Files to keep between runs. **Accepted, not used yet (WBS-10.6)** |
 | `cache.key` | no | string | | Separates caches. Same rule as tags |
@@ -125,6 +125,27 @@ It is not a Git clone. The differences:
 The commit's files are capped at **256 MiB** (`GIT2_CISVC_SOURCE_MAX_MB` in [config.md](config.md)). The job of a larger commit fails before its script runs, with `RUNNER_SYSTEM_FAILURE` and the reason in the log. So does a commit with an entry Git itself would not check out: a name with a `..` part, or a file below a symbolic link. Symbolic links may point anywhere; they resolve inside the job's container.
 
 Each job runs in its own container, network and volume, all removed when it ends. Jobs are never privileged and never see the Docker socket.
+
+## Artifacts
+
+```yaml
+build:
+  image: golang:1.26
+  script: go build -o bin/ ./...
+  artifacts:
+    paths: [bin/, "*.xml"]
+    expire_in: 7d
+```
+
+When the script exits 0, the runner copies `/workspace` out of the container and keeps every file whose path, relative to the workspace, matches a pattern, or is below a directory that matches. Patterns work like shell globs within one directory: `*` and `?` never cross a `/`, so `*.xml` matches `report.xml` but not `test/report.xml` (write `test/*.xml`). `.` keeps the whole workspace. Regular files, directories and symbolic links are kept; nothing else.
+
+The files go to ci-svc as one gzip-compressed tar, `artifacts.tar.gz`, stored in the instance bucket until `expire_in` has passed (default `30d`). Clients download it with [`ListArtifacts` and `DownloadArtifact`](pipelines.md#artifacts); Dash shows it on the job page (git2#35).
+
+- Nothing matched: a warning in the log, and the job still succeeds.
+- The script failed or timed out: nothing is kept.
+- Larger than the instance's limit (100 MiB by default): the job fails, with the reason in the log.
+- The instance has no bucket: a warning in the log, and the job still succeeds.
+- Artifacts are not passed to later jobs yet; each job starts from the commit's files only.
 
 ## Errors
 

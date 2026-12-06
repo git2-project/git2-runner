@@ -36,6 +36,11 @@ var requiredTables = []string{
 	Schema + ".inbox",
 }
 
+// OptionalTables are tables ci-svc works without: a feature is off until
+// its migration is applied. ci_svc.artifacts comes from git2's migration
+// 013 (job artifacts).
+var OptionalTables = []string{Schema + ".artifacts"}
+
 // requiredColumns are the columns that later migrations added, per table:
 // 006 (attempts for RetryJob) and 007 (runner health, container use).
 var requiredColumns = map[string][]string{
@@ -143,6 +148,15 @@ func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 			strings.Join(missing, ", "))
 	}
 	return nil
+}
+
+// HasTable reports whether table (schema-qualified) exists.
+func HasTable(ctx context.Context, pool *pgxpool.Pool, table string) (bool, error) {
+	var found *string // to_regclass returns NULL for a missing table
+	if err := pool.QueryRow(ctx, "SELECT to_regclass($1::text)::text", table).Scan(&found); err != nil {
+		return false, fmt.Errorf("check table %s: %w", table, err)
+	}
+	return found != nil, nil
 }
 
 // txAttempts is how often InTx runs a transaction that PostgreSQL aborted

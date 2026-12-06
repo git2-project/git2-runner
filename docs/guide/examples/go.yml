@@ -11,7 +11,10 @@ build:
   <<: *go
   stage: build
   script:
-    - go build ./...
+    - go build -o bin/ ./...
+  artifacts:
+    paths: [bin/]
+    expire_in: 7d
 
 test:
   <<: *go

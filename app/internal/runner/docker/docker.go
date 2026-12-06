@@ -193,6 +193,13 @@ func (e *Executor) Run(ctx context.Context, spec runner.Spec, out io.Writer) run
 		if res.Error != nil && res.Error.Message != "" {
 			return systemFailure("wait for the job container", errors.New(res.Error.Message))
 		}
+		if res.StatusCode == 0 && spec.Collect != nil {
+			// The container has exited, but its volume is still mounted:
+			// Docker copies from a stopped container too.
+			if err := e.collect(ctx, created.ID, spec.Collect); err != nil {
+				return systemFailure("collect the job's artifacts", err)
+			}
+		}
 		return runner.Result{ExitCode: int(res.StatusCode)}
 	case err := <-wait.Error:
 		if ctx.Err() != nil {
