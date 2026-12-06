@@ -50,20 +50,22 @@ flowchart LR
 
 ### 2.2 Why two programs
 
-A build host runs code that any pusher wrote. If it held the database password or the secrets key, one malicious `.git2-ci.yml` could read every secret of every repository. So only ci-svc has them, and a runner holds nothing but its own token (ADR 0002). A compromised build host leaks at most the secrets of the jobs it ran. The split also lets runners go wherever there is build capacity, with outbound network access only, and keeps all state behind ci-svc, where the backup covers it. GitLab and GitHub Actions use the same split.
+A build host runs code that any pusher wrote. If it held the database password or the secrets key, one malicious `.git2-ci.yml` could read every secret of every repository. So only ci-svc has them, and a runner holds nothing but its own token (git2-runner ADR 0002). A compromised build host leaks at most the secrets of the jobs it ran. The split also lets runners go wherever there is build capacity, with outbound network access only, and keeps all state behind ci-svc, where the backup covers it. GitLab and GitHub Actions use the same split.
 
 ### 2.3 Two ports
 
 | Port | Services | Who reaches it | Authentication |
 |---|---|---|---|
-| 9090, internal | `PipelineService`, `RunnerAdminService`, `SecretService`, `events.v1.EventSink` | dash-api, admin-api and git-svc, on the instance network only. Never behind the public gateway | None at ci-svc: the calling API checks the user's permissions first (A-10), as git-svc trusts its callers |
+| 9090, internal | `PipelineService`, `RunnerAdminService`, `SecretService`, `events.v1.EventSink` | dash-api, admin-api and git-svc, on the instance network only. Never behind the public gateway | None at ci-svc: the calling API checks the user's permissions first, as git-svc trusts its callers |
 | 9091, runners | `RunnerService` | build hosts | TLS, and a per-runner bearer token on every call except registration |
 
-Browsers never call ci-svc; they go through dash-api and admin-api (A-11).
+Browsers never call ci-svc; they go through dash-api and admin-api.
 
 ### 2.4 Main design decisions
 
-| ADR | Decision | Main reason |
+ADR numbers here are git2-runner's (`docs/decisions/`), not git2-codeplane's.
+
+| git2-runner ADR | Decision | Main reason |
 |---|---|---|
 | 0001 | ci-svc lives in git2-runner, not in git2 core | One owner and one release for both ends of the runner protocol |
 | 0002 | Control plane and runner are separate programs | Build hosts are untrusted (2.2) |
@@ -170,7 +172,7 @@ erDiagram
   }
 ```
 
-- **Repositories and users are referenced by ID only** (`repository_id`, `triggered_by`). Their names live in other services, so a rename never touches CI data (A-12).
+- **Repositories and users are referenced by ID only** (`repository_id`, `triggered_by`). Their names live in other services, so a rename never touches CI data.
 - **Tokens are stored as SHA-256 hashes.** A database leak gives no usable runner token.
 - **Secrets** are ciphertext plus the ID of the key that encrypted them. At startup ci-svc compares `key_id` with its key and refuses to start on a mismatch, so a database restored without its key is caught at once.
 - **Logs** are chunks at byte offsets. A runner may resend a chunk after a timeout; the primary key `(job_id, offset)` makes that harmless. A log stops at 4 MiB.
@@ -212,7 +214,8 @@ sequenceDiagram
   participant D as Docker
   participant A as dash-api
   U->>G: git push
-  G->>DB: refs + RepositoryPushed in git_svc.outbox (one transaction)
+  G->>G: git updates the refs
+  G->>DB: RepositoryPushed in git_svc.outbox (right after the refs, not one transaction)
   G->>C: EventSink.Deliver(RepositoryPushed)
   C->>DB: store in ci_svc.inbox (by event_id)
   C-->>G: OK
@@ -235,6 +238,7 @@ sequenceDiagram
   C->>A: EventSink.Deliver(PipelineFinished)
 ```
 
+- **Merges are pushes.** Merging a merge request in Dash makes git-svc write the same `RepositoryPushed` for the target branch (git2-codeplane ADR 0017), so it starts that branch's pipeline through the same path.
 - **Idempotency.** The push is stored by its `event_id` before it is handled, and each pipeline carries the key `"<event_id>:<ref>"`. A redelivered push never creates a second pipeline.
 - **The queue.** `RequestJob` takes the oldest pending job whose tags are all among the runner's labels, in one `UPDATE … FOR UPDATE SKIP LOCKED`. Two runners never get the same job, and replicas need no coordination. Redis only shortens the wait; without it, runners find the job within 3 s.
 - **Live logs.** `StreamJobLog` sends the stored log from an offset, then follows new chunks, woken by a Redis signal or a 1 s poll.
@@ -270,7 +274,8 @@ Every process can die, including Redis, and the instance can be restored from la
 | A runner or its host dies mid-job | Heartbeats stop; within 60 s the reaper (every 15 s, in every replica) fails the job as `RUNNER_LOST`. On restart, the runner removes its leftover containers, networks and volumes by label |
 | A ci-svc replica dies | Runners retry on another replica; leases and the queue are in PostgreSQL |
 | Redis is down or emptied | Runners and log followers fall back to polling PostgreSQL. Nothing is lost |
-| git-svc is down or busy | Pushes wait in ci-svc's inbox and are retried with backoff; runners retry `GetJobSource` for about 90 s |
+| Every ci-svc replica is down | Push events wait in `git_svc.outbox`; git-svc's relay retries with backoff up to 1 minute and never drops them (git2-codeplane ADR 0014) |
+| git-svc is down or busy after a push was delivered | The push waits in ci-svc's inbox and is retried with backoff; runners retry `GetJobSource` for up to about 90 s |
 | A subscriber of our events is down | Its events wait in `ci_svc.outbox` and are retried; other subscribers carry on |
 | Restore from a snapshot | Jobs that were running at backup time fail as `RUNNER_LOST` within a minute; pending jobs run. Runners registered before the snapshot reconnect by themselves; later ones get `UNAUTHENTICATED` and are registered again. ci-svc refuses to start if the restored secrets key doesn't match the stored secrets |
 
@@ -286,7 +291,7 @@ Every process can die, including Redis, and the instance can be restored from la
 
 ## 7. Artifacts, and what is still to build
 
-**Artifacts** (WBS-10.4, ADR 0011, in review as git2-runner #64). After a job's script succeeds, the runner copies `/workspace` out of the stopped container and keeps the files that match `artifacts.paths`, as one `artifacts.tar.gz`. It streams the archive to ci-svc with `UploadArtifact`. ci-svc writes it to the instance bucket under `ci/artifacts/<job_id>/`, so a build host never holds bucket credentials, and records it in `ci_svc.artifacts` (migration 013) with a size limit and an expiry. An hourly sweep deletes expired artifacts. Dash lists and downloads them through dash-api.
+**Artifacts** (WBS-10.4, git2-runner ADR 0011, in review as git2-runner #64). After a job's script succeeds, the runner copies `/workspace` out of the stopped container and keeps the files that match `artifacts.paths`, as one `artifacts.tar.gz`. It streams the archive to ci-svc with `UploadArtifact`. ci-svc writes it to the instance bucket under `ci/artifacts/<job_id>/`, so a build host never holds bucket credentials, and records it in `ci_svc.artifacts` (migration 013) with a size limit and an expiry. An hourly sweep deletes expired artifacts. Dash lists and downloads them through dash-api.
 
 Still to build:
 - **Caches** (WBS-10.6, optional).
