@@ -71,15 +71,25 @@ Only ci-svc connects, never runners. Keys and channels all start with `ci:`: the
 
 ## Images
 
-[`app/Dockerfile`](../../app/Dockerfile) builds both programs for `linux/amd64` and `linux/arm64`. CI builds them on every pull request; they are **not published yet**. Publishing to GHCR comes with WBS-13.4 (#40), and the names below are the proposal for that.
+[`app/Dockerfile`](../../app/Dockerfile) builds both programs for `linux/amd64` and `linux/arm64`. CI builds them on every pull request, and [`images.yml`](../../.github/workflows/images.yml) **publishes them to GitHub Container Registry** (WBS-13.4, #40):
 
-| Target | Proposed name | Runs as | Ports | Volumes |
+| When | Tags | Use it for |
+|---|---|---|
+| every push to `main` | `:main`, `:sha-<7-char sha>` | integration and development instances; `:sha-…` pins one build |
+| every release tag `vX.Y.Z` | `:X.Y.Z`, `:X.Y`, `:sha-<7-char sha>`, and `:latest` unless it is a pre-release (`vX.Y.Z-rc.1`) | installs: pin `:X.Y.Z` |
+
+All tags of one push are the same image, for both platforms (one manifest list). A runner built from a release reports its version (`0.5.0`); one built from `main` reports `main-<7-char sha>`. The packages are public, so pulling needs no login: GitHub creates a package as private on its first publish, and an org owner switches it to public once (the organization must allow public packages).
+
+| Target | Name | Runs as | Ports | Volumes |
 |---|---|---|---|---|
 | `ci-svc` | `ghcr.io/git2-project/ci-svc` | user 65532 (distroless `nonroot`) | `9090` internal, `9091` runner | none: ci-svc is stateless |
 | `git2-runner` | `ghcr.io/git2-project/git2-runner` | user 65532 | none (it dials out) | `/etc/git2-runner` for `config.json`, which holds the runner token |
 
 ```sh
 cd app
+docker pull ghcr.io/git2-project/ci-svc:main
+docker pull ghcr.io/git2-project/git2-runner:main
+# or build them yourself:
 docker buildx build --target ci-svc --platform linux/amd64,linux/arm64 -t ci-svc .
 docker buildx build --target git2-runner --build-arg VERSION=0.1.0 -t git2-runner --load .
 ```
@@ -89,7 +99,7 @@ docker buildx build --target git2-runner --build-arg VERSION=0.1.0 -t git2-runne
 
 ```yaml
 ci-svc:
-  image: <registry>/ci-svc:<tag>
+  image: ghcr.io/git2-project/ci-svc:main   # or a release, :X.Y.Z
   environment:
     POSTGRES_DSN: ${POSTGRES_DSN}
     REDIS_ADDR: redis:6379

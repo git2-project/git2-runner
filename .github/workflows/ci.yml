@@ -1,7 +1,7 @@
 # Checks for every pull request and every push to main (git2-runner #17).
 # The same commands as the Makefile in app/ (see CLAUDE.md). Images are
-# built for amd64 and arm64 but not published: publishing to GHCR comes
-# with WBS-13.4 (#40), once the registry is agreed with Deploy.
+# built for amd64 and arm64 here but not published; images.yml publishes
+# them to GHCR from main and from release tags (WBS-13.4, #40).
 name: ci
 
 on:
