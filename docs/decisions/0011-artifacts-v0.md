@@ -17,7 +17,9 @@
 5. **Through ci-svc, not to the bucket directly.** `RunnerService.UploadArtifact` is a client stream; ci-svc writes it to the bucket. A build host never gets bucket credentials (ADR 0002, R-05), and ci-svc enforces the size limit.
 6. **The instance bucket under `ci/`** (A-06), through `gocloud.dev/blob` with the `file://` and `s3://` drivers. Rows store keys relative to `ci/`, never URLs, so a bucket migration is a copy and a setting. Without a bucket, artifacts are off: the job still succeeds and its log says why.
 7. **Expiry by a sweep.** `expires_at` = upload time + `expire_in`. Every ci-svc replica deletes expired artifacts hourly, bytes first, then the row. A row without bytes answers `NOT_FOUND`.
-8. **Upload failures fail the job** (`RUNNER_SYSTEM_FAILURE`) after the same ~90 s of retries as the job's files, and so does an artifact over `GIT2_CISVC_ARTIFACT_MAX_MB`. A missing bucket or an older ci-svc only warns.
+8. **The limit travels with the job.** ci-svc sends `artifact_max_bytes` in the assignment, and the runner stops collecting once the compressed archive passes it, so `paths: [.]` on a large workspace never fills the build host's temporary directory.
+9. **Optional table.** ci-svc starts without `ci_svc.artifacts` (migration 013), with artifacts off and a warning, so this feature never blocks ci-svc while the migration waits in git2's queue.
+10. **Upload failures fail the job** (`RUNNER_SYSTEM_FAILURE`) after the same ~90 s of retries as the job's files, and so does an artifact over `GIT2_CISVC_ARTIFACT_MAX_MB`. A missing bucket or an older ci-svc only warns.
 
 ## Consequences
 

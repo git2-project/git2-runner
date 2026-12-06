@@ -26,12 +26,33 @@ const artifactPiece = 64 << 10
 // collect is the job's Spec.Collect.
 type artifactCollector struct {
 	patterns []string
+	max      int64    // largest archive ci-svc accepts; 0 when unknown
 	file     *os.File // the archive once collected, rewound; nil before
 	files    int      // regular files in it
+	tooLarge bool     // collecting stopped at max: nothing to send
 }
 
-func newArtifactCollector(paths []string) *artifactCollector {
-	c := &artifactCollector{}
+// errTooLarge stops collecting once the archive passed the limit.
+var errTooLarge = errors.New("the artifacts are larger than ci-svc's limit")
+
+// limitWriter passes writes to w until more than max bytes in all were
+// written; then it fails with errTooLarge. max 0 means no limit.
+type limitWriter struct {
+	w      io.Writer
+	max, n int64
+}
+
+func (l *limitWriter) Write(p []byte) (int, error) {
+	if l.max > 0 && l.n+int64(len(p)) > l.max {
+		return 0, errTooLarge
+	}
+	n, err := l.w.Write(p)
+	l.n += int64(n)
+	return n, err
+}
+
+func newArtifactCollector(paths []string, maxBytes int64) *artifactCollector {
+	c := &artifactCollector{max: maxBytes}
 	for _, p := range paths {
 		p = path.Clean(strings.TrimPrefix(strings.TrimSpace(p), "./"))
 		if p != "" {
@@ -73,8 +94,16 @@ func (c *artifactCollector) collect(workspace io.Reader) error {
 			removeSource(f)
 		}
 	}()
-	gz := gzip.NewWriter(f)
+	// The limit counts the compressed archive, as ci-svc does.
+	gz := gzip.NewWriter(&limitWriter{w: f, max: c.max})
 	tw := tar.NewWriter(gz)
+	tooLarge := func(err error) error {
+		if errors.Is(err, errTooLarge) {
+			c.tooLarge = true
+			return nil
+		}
+		return err
+	}
 	tr := tar.NewReader(workspace)
 	files := 0
 	for {
@@ -101,22 +130,22 @@ func (c *artifactCollector) collect(workspace io.Reader) error {
 			continue
 		}
 		if err := tw.WriteHeader(out); err != nil {
-			return fmt.Errorf("write the artifacts: %w", err)
+			return tooLarge(fmt.Errorf("write the artifacts: %w", err))
 		}
 		if out.Typeflag == tar.TypeReg {
 			// Exactly the size the header announced, so a short or long
 			// entry is an error rather than a corrupt archive.
 			if _, err := io.CopyN(tw, tr, out.Size); err != nil {
-				return fmt.Errorf("write the artifacts: %w", err)
+				return tooLarge(fmt.Errorf("write the artifacts: %w", err))
 			}
 			files++
 		}
 	}
 	if err := tw.Close(); err != nil {
-		return fmt.Errorf("write the artifacts: %w", err)
+		return tooLarge(fmt.Errorf("write the artifacts: %w", err))
 	}
 	if err := gz.Close(); err != nil {
-		return fmt.Errorf("write the artifacts: %w", err)
+		return tooLarge(fmt.Errorf("write the artifacts: %w", err))
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind the artifacts: %w", err)
@@ -161,6 +190,9 @@ func (a *Agent) uploadArtifacts(ctx context.Context, log *slog.Logger, jobID str
 	}
 	warn := func(format string, args ...any) {
 		fmt.Fprintf(out, "\x1b[33;1mWARNING: "+format+"\x1b[0m\n", args...)
+	}
+	if c.tooLarge {
+		return fail("the artifacts are larger than ci-svc's limit of %s; nothing was uploaded. Keep fewer files in artifacts.paths.", byteSize(c.max))
 	}
 	if c.file == nil {
 		return nil

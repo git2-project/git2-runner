@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -37,7 +38,7 @@ func TestArtifactPathsMatch(t *testing.T) {
 		{[]string{"a", "b/"}, "b/c", true},
 		{nil, "bin/app", false},
 	} {
-		if got := newArtifactCollector(tc.patterns).matches(tc.rel); got != tc.want {
+		if got := newArtifactCollector(tc.patterns, 0).matches(tc.rel); got != tc.want {
 			t.Errorf("patterns %q, path %q: matches = %v, want %v", tc.patterns, tc.rel, got, tc.want)
 		}
 	}
@@ -115,7 +116,7 @@ func TestCollectKeepsMatchingFilesRelativeToTheWorkspace(t *testing.T) {
 		entry{name: "workspace/report.xml", body: "<ok/>", typ: tar.TypeReg},
 		entry{name: "workspace/bin/pipe", typ: tar.TypeFifo},
 	)
-	c := newArtifactCollector([]string{"bin/", "*.xml"})
+	c := newArtifactCollector([]string{"bin/", "*.xml"}, 0)
 	if err := c.collect(bytes.NewReader(ws)); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,12 @@ func TestCollectKeepsMatchingFilesRelativeToTheWorkspace(t *testing.T) {
 // workspace with bin/app, as the Docker executor would.
 func artifactJob(t *testing.T, f *fakeCI, paths ...string) {
 	t.Helper()
-	ws := dockerWorkspace(t, entry{name: "workspace/bin/app", body: "ELF", typ: tar.TypeReg})
+	artifactJobWithMax(t, f, 0, dockerWorkspace(t, entry{name: "workspace/bin/app", body: "ELF", typ: tar.TypeReg}), paths...)
+}
+
+// artifactJobWithMax is artifactJob with ci-svc's limit and a workspace.
+func artifactJobWithMax(t *testing.T, f *fakeCI, maxBytes int64, ws []byte, paths ...string) {
+	t.Helper()
 	a := newTestAgent(f, execFunc(func(_ context.Context, spec Spec, _ io.Writer) Result {
 		if spec.Collect == nil {
 			t.Error("the job has artifacts.paths but the executor got no Collect")
@@ -151,6 +157,7 @@ func artifactJob(t *testing.T, f *fakeCI, paths ...string) {
 	}))
 	job := testJob(time.Hour)
 	job.ArtifactPaths = paths
+	job.ArtifactMaxBytes = maxBytes
 	within(t, "RunJob", func() { a.RunJob(context.Background(), job) })
 }
 
@@ -265,5 +272,36 @@ func TestRunJobWithoutArtifactsOrAfterAFailure(t *testing.T) {
 	within(t, "RunJob", func() { b.RunJob(context.Background(), job) })
 	if g.uploads != 0 {
 		t.Errorf("a failed job uploaded artifacts %d times", g.uploads)
+	}
+}
+
+// Past ci-svc's limit the runner stops collecting and uploads nothing.
+func TestRunJobStopsCollectingPastTheLimit(t *testing.T) {
+	t.Parallel()
+	big := make([]byte, 256<<10)
+	_, _ = rand.Read(big) // random bytes do not compress
+	ws := dockerWorkspace(t, entry{name: "workspace/bin/app", body: string(big), typ: tar.TypeReg})
+	f := newFakeCI(t)
+	artifactJobWithMax(t, f, 64<<10, ws, "bin/")
+
+	if f.uploads != 0 {
+		t.Errorf("uploaded %d times past the limit", f.uploads)
+	}
+	final := onlyFinal(t, f)
+	if final.req.GetStatus() != statusFailed || final.req.GetFailureReason() != reasonSystem {
+		t.Errorf("reported %v %v, want FAILED RUNNER_SYSTEM_FAILURE", final.req.GetStatus(), final.req.GetFailureReason())
+	}
+	if !strings.Contains(final.log, "larger than ci-svc's limit of 64.0 KiB") {
+		t.Errorf("log %q does not name the limit", final.log)
+	}
+}
+
+// Under the limit nothing changes.
+func TestRunJobUploadsUnderTheLimit(t *testing.T) {
+	t.Parallel()
+	f := newFakeCI(t)
+	artifactJobWithMax(t, f, 64<<10, dockerWorkspace(t, entry{name: "workspace/bin/app", body: "ELF", typ: tar.TypeReg}), "bin/")
+	if f.uploads != 1 {
+		t.Errorf("uploaded %d times, want 1", f.uploads)
 	}
 }

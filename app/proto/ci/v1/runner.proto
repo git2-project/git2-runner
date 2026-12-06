@@ -228,6 +228,12 @@ message JobAssignment {
   // script succeeded, the runner archives the matching files and sends
   // them with UploadArtifact. Empty: the job keeps no artifacts.
   repeated string artifact_paths = 12;
+
+  // The largest artifact ci-svc accepts, in bytes (the gzip-compressed
+  // archive). Stop collecting once the archive grows past it: the upload
+  // would be refused. 0 when unknown (ci-svc keeps no artifacts, or is
+  // older): collect and let UploadArtifact answer.
+  int64 artifact_max_bytes = 13;
 }
 
 // JobVariable is one environment variable of a job.

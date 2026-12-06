@@ -156,7 +156,7 @@ func (a *Agent) RunJob(ctx context.Context, job *civ1.JobAssignment) {
 		}
 		var artifacts *artifactCollector
 		if paths := job.GetArtifactPaths(); len(paths) > 0 {
-			artifacts = newArtifactCollector(paths)
+			artifacts = newArtifactCollector(paths, job.GetArtifactMaxBytes())
 			spec.Collect = artifacts.collect
 			defer artifacts.remove()
 		}

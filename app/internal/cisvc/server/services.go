@@ -192,7 +192,11 @@ func (s *runnerServer) RequestJob(ctx context.Context, req *civ1.RequestJobReque
 		return &civ1.RequestJobResponse{}, nil
 	}
 	s.d.Log.InfoContext(ctx, "job started", "job_id", a.JobID.String(), "runner_id", r.ID.String())
-	return &civ1.RequestJobResponse{Job: assignmentToProto(a)}, nil
+	job := assignmentToProto(a)
+	if len(a.ArtifactPaths) > 0 {
+		job.ArtifactMaxBytes = s.d.Artifacts.MaxBytes()
+	}
+	return &civ1.RequestJobResponse{Job: job}, nil
 }
 
 func jobStatusFromProto(st civ1.JobStatus) pipeline.JobStatus {

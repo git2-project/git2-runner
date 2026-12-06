@@ -79,6 +79,9 @@ func TestArtifacts(t *testing.T) {
 		if got := job.GetArtifactPaths(); len(got) != 2 || got[0] != "bin/" || got[1] != "*.xml" {
 			t.Fatalf("assignment artifact_paths = %q, want [bin/ *.xml]", got)
 		}
+		if got := job.GetArtifactMaxBytes(); got != testArtifactMax {
+			t.Errorf("assignment artifact_max_bytes = %d, want ci-svc's limit %d", got, testArtifactMax)
+		}
 		id := job.GetJobId()
 
 		archive := bytes.Repeat([]byte("gz!"), 70<<10) // 210 KiB: several pieces

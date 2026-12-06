@@ -18,7 +18,7 @@ import (
 const artifactChunk = 64 << 10
 
 var (
-	errNoBucket          = apierr.New(apierr.FailedPrecondition, "ci-svc has no bucket for artifacts (GIT2_CISVC_BUCKET_URL); the job keeps none")
+	errNoBucket          = apierr.New(apierr.FailedPrecondition, "ci-svc keeps no artifacts on this instance (no bucket configured, or git2 migration 013 not applied); the job keeps none")
 	errArtifactNotFound  = apierr.New(apierr.NotFound, "no such artifact, or it expired")
 	errArtifactStorage   = apierr.New(apierr.Unavailable, "could not store the artifact; try again")
 	errArtifactNoJobID   = apierr.New(apierr.Invalid, "job_id: required in the first message")

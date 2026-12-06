@@ -304,8 +304,13 @@ type JobAssignment struct {
 	// script succeeded, the runner archives the matching files and sends
 	// them with UploadArtifact. Empty: the job keeps no artifacts.
 	ArtifactPaths []string `protobuf:"bytes,12,rep,name=artifact_paths,json=artifactPaths,proto3" json:"artifact_paths,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The largest artifact ci-svc accepts, in bytes (the gzip-compressed
+	// archive). Stop collecting once the archive grows past it: the upload
+	// would be refused. 0 when unknown (ci-svc keeps no artifacts, or is
+	// older): collect and let UploadArtifact answer.
+	ArtifactMaxBytes int64 `protobuf:"varint,13,opt,name=artifact_max_bytes,json=artifactMaxBytes,proto3" json:"artifact_max_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *JobAssignment) Reset() {
@@ -420,6 +425,13 @@ func (x *JobAssignment) GetArtifactPaths() []string {
 		return x.ArtifactPaths
 	}
 	return nil
+}
+
+func (x *JobAssignment) GetArtifactMaxBytes() int64 {
+	if x != nil {
+		return x.ArtifactMaxBytes
+	}
+	return 0
 }
 
 // JobVariable is one environment variable of a job.
@@ -964,7 +976,7 @@ const file_ci_v1_runner_proto_rawDesc = "" +
 	"\x11RequestJobRequest\x12+\n" +
 	"\x06health\x18\x01 \x01(\v2\x13.ci.v1.RunnerHealthR\x06health\"<\n" +
 	"\x12RequestJobResponse\x12&\n" +
-	"\x03job\x18\x01 \x01(\v2\x14.ci.v1.JobAssignmentR\x03job\"\x83\x03\n" +
+	"\x03job\x18\x01 \x01(\v2\x14.ci.v1.JobAssignmentR\x03job\"\xb1\x03\n" +
 	"\rJobAssignment\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\tR\n" +
@@ -980,7 +992,8 @@ const file_ci_v1_runner_proto_rawDesc = "" +
 	"\tvariables\x18\n" +
 	" \x03(\v2\x12.ci.v1.JobVariableR\tvariables\x123\n" +
 	"\atimeout\x18\v \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12%\n" +
-	"\x0eartifact_paths\x18\f \x03(\tR\rartifactPaths\"O\n" +
+	"\x0eartifact_paths\x18\f \x03(\tR\rartifactPaths\x12,\n" +
+	"\x12artifact_max_bytes\x18\r \x01(\x03R\x10artifactMaxBytes\"O\n" +
 	"\vJobVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +

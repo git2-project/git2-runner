@@ -70,6 +70,15 @@ func NewService(pool *pgxpool.Pool, bucket *blob.Bucket, maxBytes int64, log *sl
 // Service has none.
 func (s *Service) Enabled() bool { return s != nil && s.bucket != nil }
 
+// MaxBytes is the largest artifact ci-svc accepts, or 0 when it keeps
+// none. Runners get it with the job, to stop collecting past it.
+func (s *Service) MaxBytes() int64 {
+	if !s.Enabled() {
+		return 0
+	}
+	return s.max
+}
+
 // objectKey is where a job's artifact lives, relative to the "ci/" prefix.
 func objectKey(jobID uuid.UUID, name string) string {
 	return "artifacts/" + jobID.String() + "/" + name
