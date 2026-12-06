@@ -22,12 +22,12 @@ Run as many runners as you have build hosts; they only need network access to ci
 | :--- | :--- |
 | `app/` | The Go module (`github.com/git2-project/git2-runner/app`): `ci-svc`, `git2-runner`, the `ci.v1` contract in `app/proto/ci/v1/` |
 | `migrations/` | A copy of our schema migration; the original lives in the git2 repo |
-| `docs/` | Docs for the other git2 lanes: [API reference](docs/api/), [version notes](docs/version_notes/overview.md), [plan and assumptions](docs/design/) |
+| `docs/` | [Guides for users and admins](docs/guide/README.md) (using CI, running CI, example pipelines). Docs for the other git2 lanes: [API reference](docs/api/), [version notes](docs/version_notes/overview.md), [plan and assumptions](docs/design/) |
 | `.devcontainer/` | Go 1.26, psql, a test PostgreSQL, a Redis standing in for the shared one, and a Docker-in-Docker daemon where job containers run |
 
 ## Status
 
-Early development, on the 9-week plan in the [org README](https://github.com/git2-project). Since 29 Oct 2026, ci-svc and the runner run a pipeline end to end in development: register a runner, store a secret, trigger, watch the jobs run stage by stage in containers, stream the log. Not yet: reading `.git2-ci.yml` from git-svc (pushes), source checkout, retry, artifacts. What's new is in [docs/version_notes/overview.md](docs/version_notes/overview.md).
+On the 9-week plan in the [org README](https://github.com/git2-project). A push to git-svc starts its pipelines; runners run the jobs stage by stage in containers with the commit's files, stream the log, mask secrets, and retry; ci-svc delivers its events and reports runner health. ci-svc is in git2-deploy's Compose stack (`--profile ci`), and the images are on GHCR. Not yet: artifacts (#21) and caches (WBS-10.6). How to use it: [docs/guide/](docs/guide/README.md). What's new: [docs/version_notes/overview.md](docs/version_notes/overview.md).
 
 ## Development
 

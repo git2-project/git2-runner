@@ -3,8 +3,9 @@
 //
 // Usage:
 //
-//	ci-svc [serve]   run the service
-//	ci-svc health    exit 0 if the service on this host is serving
+//	ci-svc [serve]              run the service
+//	ci-svc health               exit 0 if the service on this host is serving
+//	ci-svc registration-token   print a one-time runner registration token
 //
 // health is for container health checks in images without a shell: it
 // asks the standard gRPC health service on GIT2_CISVC_GRPC_ADDR's port at
@@ -63,8 +64,11 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] == "health" {
 		return healthCommand(args[1:], os.Stderr)
 	}
+	if len(args) > 0 && args[0] == "registration-token" {
+		return tokenCommand(args[1:], os.Stdout, os.Stderr)
+	}
 	if len(args) > 0 && args[0] != "serve" {
-		log.Error("unknown command", slog.String("command", args[0]), slog.String("usage", "ci-svc [serve|health]"))
+		log.Error("unknown command", slog.String("command", args[0]), slog.String("usage", "ci-svc [serve|health|registration-token]"))
 		return 2
 	}
 	cfg, err := config.Load()

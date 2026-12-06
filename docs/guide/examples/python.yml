@@ -1,0 +1,18 @@
+# A Python package tested on two versions at once.
+stages: [test]
+
+.py: &py
+  stage: test
+  variables:
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  script:
+    - python -m pip install -e ".[test]"
+    - python -m pytest -q
+
+test-3.12:
+  <<: *py
+  image: python:3.12-slim
+
+test-3.13:
+  <<: *py
+  image: python:3.13-slim

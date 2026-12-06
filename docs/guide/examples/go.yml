@@ -1,0 +1,27 @@
+# A Go module: build, then test and lint in parallel.
+stages: [build, test]
+
+.go: &go
+  image: golang:1.26
+  variables:
+    CGO_ENABLED: "0"
+    GOFLAGS: -mod=readonly
+
+build:
+  <<: *go
+  stage: build
+  script:
+    - go build ./...
+
+test:
+  <<: *go
+  stage: test
+  timeout: 15m
+  script:
+    - go vet ./...
+    - go test -count=1 ./...
+
+lint:
+  stage: test
+  image: golangci/golangci-lint:v2.5
+  script: golangci-lint run

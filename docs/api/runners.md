@@ -98,7 +98,15 @@ As with the rest of this service, admin-api checks that the user is an instance 
 
 ## Installing a runner
 
-On the build host, with Docker Engine running:
+First get a one-time **registration token** on the instance. The console will have a button for it (`CreateRegistrationToken`). Until then, ask the ci-svc container for one; only the token goes to stdout:
+
+```sh
+docker compose exec ci-svc /usr/local/bin/ci-svc registration-token -description build-01 [-expires-in 24h]
+```
+
+It calls `CreateRegistrationToken` on the ci-svc in that container (127.0.0.1, the port of `GIT2_CISVC_GRPC_ADDR`). `-expires-in` is 1 h by default, at most `168h`. Exit 1 with ci-svc's message if it refuses.
+
+Then, on the build host, with Docker Engine running:
 
 ```sh
 git2-runner register -url https://<instance>:9091 -token <registration-token> -labels linux,docker
