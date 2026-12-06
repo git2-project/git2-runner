@@ -1,7 +1,8 @@
 # Publishes the ci-svc and git2-runner images to GitHub Container Registry
 # (WBS-13.4, #40), for amd64 and arm64:
 #   - every push to main:  :main and :sha-<short sha>
-#   - every tag vX.Y.Z:    :X.Y.Z, :X.Y and :latest
+#   - every tag vX.Y.Z:    :X.Y.Z, :X.Y, :sha-<short sha>, and :latest
+#                          unless it is a pre-release (vX.Y.Z-rc.1)
 # Compose and Helm in git2-deploy use these names (ghcr.io/git2-project/
 # ci-svc, ghcr.io/git2-project/git2-runner). Pull requests only build the
 # images, in ci.yml.
@@ -23,6 +24,9 @@ concurrency:
 jobs:
   publish:
     name: publish ${{ matrix.target }}
+    # workflow_dispatch may start on any branch: publish only from main and
+    # release tags.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -48,11 +52,19 @@ jobs:
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+          # auto: :latest for a release tag, never for a pre-release such
+          # as v1.0.0-rc.1, never for main.
           flavor: |
-            latest=${{ startsWith(github.ref, 'refs/tags/v') }}
+            latest=auto
           labels: |
             org.opencontainers.image.title=${{ matrix.target }}
             org.opencontainers.image.description=git2 ${{ matrix.target }} (git2-runner)
+      # What the runner reports at registration: the release, or main and
+      # the short commit, so main builds can be told apart.
+      - id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then v="${{ steps.meta.outputs.version }}"; else v="main-${GITHUB_SHA::7}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: build and push ${{ matrix.target }}
         uses: docker/build-push-action@v6
         with:
@@ -63,7 +75,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # The runner reports this to ci-svc (RegisterRunner, version).
-          build-args: VERSION=${{ steps.meta.outputs.version }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
           provenance: false
