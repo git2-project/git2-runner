@@ -30,6 +30,12 @@ sudo ./git2ctl install --url https://git.example.com --tls-dir /etc/git2/tls --w
 
 `--with-ci` runs ci-svc, writes a new `GIT2_CI_SECRETS_KEY` into `git2.yaml`, has git-svc deliver every push to ci-svc, and waits until ci-svc is healthy. On an existing instance, set `with_ci: true` in `git2.yaml` and run `sudo ./git2ctl upgrade`.
 
+> **Turning CI on later replays old pushes.** Until a subscriber is configured, git-svc keeps every push event in `git_svc.outbox` (git2-codeplane ADR 0014). When CI is turned on, they are all delivered, and **every past push whose commit has a `.git2-ci.yml` starts a pipeline at once**. To avoid that, see how many are waiting before you turn CI on:
+> ```sh
+> docker compose exec postgres psql -U git2 -d git2 -c "SELECT count(*) FROM git_svc.outbox WHERE published_at IS NULL AND event_type = 'git.v1.RepositoryPushed'"
+> ```
+> If there are many, turn CI on at a quiet time and cancel the old pipelines afterwards, or ask the Git core owner how to mark them delivered.
+
 With Compose directly, in `compose/.env`:
 
 ```sh
@@ -127,7 +133,7 @@ After a restore:
 | Symptom | Check |
 |---|---|
 | ci-svc keeps restarting | `docker compose logs ci-svc`: a missing table means migrations; a key mismatch means `GIT2_CI_SECRETS_KEY` is not the one the secrets were made with (a database restored without its key) |
-| A push starts no pipeline | Is `GIT2_GITSVC_EVENT_SINKS=ci-svc:9090=git.v1.RepositoryPushed` set on git-svc? Is `.git2-ci.yml` in the pushed commit? `SELECT event_type, processed_at, last_error FROM ci_svc.inbox ORDER BY received_at DESC LIMIT 5` shows whether ci-svc got the push and what failed |
+| A push starts no pipeline | Is `GIT2_GITSVC_EVENT_SINKS=ci-svc:9090=git.v1.RepositoryPushed` set on git-svc? Without it, `docker compose logs git-svc` says `event relay off` at startup, and `SELECT count(*) FROM git_svc.outbox WHERE published_at IS NULL` shows pushes waiting for delivery. Is `.git2-ci.yml` in the pushed commit? `SELECT event_type, processed_at, last_error FROM ci_svc.inbox ORDER BY received_at DESC LIMIT 5` shows whether ci-svc got the push and what failed |
 | A pipeline is `FAILED` with no jobs | the file is invalid; its `error_message` lists the lines |
 | Jobs stay pending | no online, unpaused runner has all of the job's tags. Compare the job's `tags` with the runners' labels |
 | A runner logs "unauthenticated" and stops | it was deleted, or registered after the backup you restored. Register it again |

@@ -10,7 +10,7 @@ git2 runs your tests on every push. You describe the work in a file, `.git2-ci.y
 4. Each job runs on a **runner**, a build machine your instance admin set up. It starts a fresh container from the job's image, puts your commit's files in `/workspace`, and runs the job's `script` there.
 5. You watch the log live, and see each job end as passed or failed with a reason.
 
-Pushing several branches at once starts one pipeline per branch and tag. Deleting a branch starts nothing.
+Pushing several branches at once starts one pipeline per branch and tag. Deleting a branch starts nothing. **Merging a merge request in Dash counts as a push** to the target branch, so it starts that branch's pipeline too.
 
 ## Your first pipeline
 

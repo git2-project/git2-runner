@@ -76,3 +76,12 @@ func TestHealthChecksTheLocalServicePort(t *testing.T) {
 		}
 	}
 }
+
+// Docker reserves exit code 2 in health checks, so a bad flag is 1 too.
+func TestHealthBadFlagExitsOne(t *testing.T) {
+	t.Parallel()
+	var stderr bytes.Buffer
+	if got := healthCommand([]string{"-nope"}, &stderr); got != 1 {
+		t.Errorf("exit %d, want 1", got)
+	}
+}
