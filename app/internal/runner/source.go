@@ -17,10 +17,10 @@ import (
 )
 
 // sourceAttempts is how often the agent asks for a job's files before it
-// fails the job. With the production backoff (1 s doubling to 30 s) the
-// waits add up to about a minute and a half, long enough for git-svc to
+// fails the job. With the production backoff (1 s doubling to 30 s) and
+// the jitter, the waits add up to 45 to 91 s, long enough for git-svc to
 // finish a burst of archives: it writes at most 8 at once and refuses the
-// rest with UNAVAILABLE (git2-codeplane ADR 0016).
+// rest with UNAVAILABLE (git2-codeplane#36, ADR 0016).
 const sourceAttempts = 8
 
 // errLocal marks a failure on the runner's own host while it stores a
