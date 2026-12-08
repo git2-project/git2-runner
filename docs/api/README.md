@@ -11,6 +11,7 @@ The reference for everything other lanes can see of the CI lane. Where these pag
 | [secrets.md](secrets.md) | Console, Dash | CI secrets: set, list, delete (values are write-only) |
 | [events.md](events.md) | Dash, anyone listening | `ci.v1.PipelineCreated`, `ci.v1.PipelineFinished`, `ci.v1.JobFinished` |
 | [config.md](config.md) | Deploy | Environment variables, ports, health checks, what the backup must contain |
+| [deploy.md](deploy.md) | Deploy | The deploy manual: Compose, git2ctl, Helm, build hosts, TLS on 9091, backup and restore, upgrades, checks, troubleshooting, open items |
 
 The contract itself: [`app/proto/ci/v1/`](../../app/proto/ci/v1/). Every service, RPC, message and field there has a comment. Go code generated from it is committed in [`app/gen/go/ci/v1/`](../../app/gen/go/ci/v1/).
 
