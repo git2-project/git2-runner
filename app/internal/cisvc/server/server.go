@@ -8,7 +8,9 @@
 //   - the runner port, with RunnerService only, reachable from build hosts.
 //     Every call except RegisterRunner needs a runner token.
 //
-// Both ports also serve the standard gRPC health service.
+// Both ports also serve the standard gRPC health service. On the internal
+// port it also reports each dependency under its own name ("postgres",
+// "redis", "bucket"; see SetDependency).
 package server
 
 import (
@@ -28,6 +30,7 @@ import (
 	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/artifacts"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/inbox"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/metrics"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/pipeline"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/ratelimit"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/runners"
@@ -53,7 +56,19 @@ type Deps struct {
 	// Artifacts stores and serves job artifacts. Required; without a
 	// bucket it refuses to store any.
 	Artifacts *artifacts.Service
-	Log       *slog.Logger
+	// Metrics counts and times every request. May be nil.
+	Metrics *metrics.Metrics
+	Log     *slog.Logger
+}
+
+// interceptors puts the metrics first, so they see every request's final
+// code, a refused runner token or a recovered panic included.
+func (d Deps) interceptors(unary []grpc.UnaryServerInterceptor, stream []grpc.StreamServerInterceptor) []grpc.ServerOption {
+	if d.Metrics != nil {
+		unary = append([]grpc.UnaryServerInterceptor{d.Metrics.UnaryInterceptor()}, unary...)
+		stream = append([]grpc.StreamServerInterceptor{d.Metrics.StreamInterceptor()}, stream...)
+	}
+	return []grpc.ServerOption{grpc.ChainUnaryInterceptor(unary...), grpc.ChainStreamInterceptor(stream...)}
 }
 
 // Server is one gRPC server with its health service.
@@ -66,10 +81,9 @@ type Server struct {
 // NewInternal builds the internal server. reflection registers the gRPC
 // reflection service, for grpcurl; dev only.
 func NewInternal(d Deps, reflect bool) *Server {
-	gs := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(logUnary(d.Log), recoverUnary(d.Log)),
-		grpc.ChainStreamInterceptor(logStream(d.Log), recoverStream(d.Log)),
-	)
+	gs := grpc.NewServer(d.interceptors(
+		[]grpc.UnaryServerInterceptor{logUnary(d.Log), recoverUnary(d.Log)},
+		[]grpc.StreamServerInterceptor{logStream(d.Log), recoverStream(d.Log)})...)
 	civ1.RegisterPipelineServiceServer(gs, &pipelineServer{d: d})
 	civ1.RegisterRunnerAdminServiceServer(gs, &adminServer{d: d})
 	civ1.RegisterSecretServiceServer(gs, &secretServer{d: d})
@@ -87,10 +101,9 @@ func NewInternal(d Deps, reflect bool) *Server {
 // NewRunner builds the runner server. With tlsConfig nil it serves
 // plaintext, for development or behind a proxy that terminates TLS.
 func NewRunner(d Deps, tlsConfig *tls.Config) *Server {
-	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(logUnary(d.Log), recoverUnary(d.Log), authRunner(d.Runners, d.Log)),
-		grpc.ChainStreamInterceptor(logStream(d.Log), recoverStream(d.Log), authRunnerStream(d.Runners, d.Log)),
-	}
+	opts := d.interceptors(
+		[]grpc.UnaryServerInterceptor{logUnary(d.Log), recoverUnary(d.Log), authRunner(d.Runners, d.Log)},
+		[]grpc.StreamServerInterceptor{logStream(d.Log), recoverStream(d.Log), authRunnerStream(d.Runners, d.Log)})
 	if tlsConfig != nil {
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))
 	}
@@ -115,6 +128,19 @@ func (s *Server) Serve(lis net.Listener) error {
 		s.health.SetServingStatus(name, healthpb.HealthCheckResponse_SERVING)
 	}
 	return s.grpc.Serve(lis)
+}
+
+// SetDependency reports a dependency's latest check under its own name in
+// the gRPC health service: SERVING when it answered, NOT_SERVING when it
+// did not. The server's own status ("") does not depend on it: ci-svc
+// keeps serving while a dependency is down. After Shutdown it changes
+// nothing.
+func (s *Server) SetDependency(name string, up bool) {
+	st := healthpb.HealthCheckResponse_NOT_SERVING
+	if up {
+		st = healthpb.HealthCheckResponse_SERVING
+	}
+	s.health.SetServingStatus(name, st)
 }
 
 // Shutdown marks the server unhealthy, then waits for in-flight RPCs to

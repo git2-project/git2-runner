@@ -5,6 +5,7 @@
 //
 //	ci-svc [serve]              run the service
 //	ci-svc health               exit 0 if the service on this host is serving
+//	                            (-service postgres|redis|bucket: if that dependency answers)
 //	ci-svc registration-token   print a one-time runner registration token
 //
 // health is for container health checks in images without a shell: it
@@ -19,9 +20,11 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -39,8 +42,10 @@ import (
 	"github.com/git2-project/git2-runner/app/internal/cisvc/config"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/db"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/inbox"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/metrics"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/notify"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/pipeline"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/probe"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/ratelimit"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/relay"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/runners"
@@ -55,6 +60,10 @@ const (
 	shutdownTimeout = 20 * time.Second
 	// reapEvery is how often expired job leases are looked for.
 	reapEvery = 15 * time.Second
+	// probeEvery is how often PostgreSQL, Redis and the bucket are checked
+	// for the health report (FR-07); probeTimeout bounds one check.
+	probeEvery   = 10 * time.Second
+	probeTimeout = 2 * time.Second
 )
 
 func main() {
@@ -167,7 +176,10 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	var artifactSvc *artifacts.Service
+	var (
+		artifactSvc *artifacts.Service
+		bucket      *cisvcblob.Bucket
+	)
 	switch {
 	case !hasArtifacts:
 		log.Warn("table ci_svc.artifacts is missing: jobs keep no artifacts until git2's migration 013 is applied and ci-svc restarts")
@@ -176,7 +188,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		artifactSvc = artifacts.NewService(pool, nil, cfg.ArtifactMaxBytes, log)
 		go artifactSvc.RunExpiry(ctx, time.Hour)
 	default:
-		bucket, err := cisvcblob.Open(ctx, cfg.BucketURL)
+		bucket, err = cisvcblob.Open(ctx, cfg.BucketURL)
 		if err != nil {
 			return err
 		}
@@ -187,6 +199,17 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		go artifactSvc.RunExpiry(ctx, time.Hour)
 	}
 
+	// The dependencies are checked every probeEvery for the health report
+	// and the metrics. A dependency that is down never stops ci-svc.
+	var internal *server.Server
+	prober := probe.New(dependencyChecks(pool, rdb, bucket), probeTimeout, log, func(name string, up bool) {
+		if internal != nil {
+			internal.SetDependency(name, up)
+		}
+	})
+	stats := func(ctx context.Context) (pipeline.Stats, error) { return pipelines.Stats(ctx, runners.OnlineWindow) }
+	mtr := metrics.New(stats, prober.Snapshot, log)
+
 	deps := server.Deps{
 		Pipelines:     pipelines,
 		Runners:       runners.NewService(pool),
@@ -196,6 +219,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		Source:        src,
 		SourceMax:     cfg.SourceMaxBytes,
 		Artifacts:     artifactSvc,
+		Metrics:       mtr,
 		Log:           log,
 	}
 	var tlsConfig *tls.Config
@@ -209,8 +233,15 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		log.Warn("runner port without TLS: use it only in development or behind a proxy that terminates TLS")
 	}
 
-	internal := server.NewInternal(deps, cfg.Dev)
+	internal = server.NewInternal(deps, cfg.Dev)
 	runnerSrv := server.NewRunner(deps, tlsConfig)
+	// The first results before serving, so the health service and the
+	// report are complete from the first request on.
+	prober.CheckNow(ctx)
+	for name, st := range prober.Snapshot() {
+		internal.SetDependency(name, st.Up)
+	}
+	go prober.Run(ctx, probeEvery)
 	lc := &net.ListenConfig{}
 	internalLis, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
 	if err != nil {
@@ -228,6 +259,13 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		slog.Bool("redis", rdb != nil),
 		slog.Bool("dev", cfg.Dev))
 
+	metricsSrv, err := startMetrics(ctx, log, cfg.MetricsAddr, mtr.Handler(prober))
+	if err != nil {
+		_ = internalLis.Close()
+		_ = runnerLis.Close()
+		return err
+	}
+
 	served := make(chan error, 2)
 	go func() { served <- internal.Serve(internalLis) }()
 	go func() { served <- runnerSrv.Serve(runnerLis) }()
@@ -243,8 +281,60 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	defer cancel()
 	runnerSrv.Shutdown(shutdownCtx)
 	internal.Shutdown(shutdownCtx)
+	if metricsSrv != nil {
+		_ = metricsSrv.Shutdown(shutdownCtx)
+	}
 	log.Info("stopped")
 	return serveErr
+}
+
+// dependencyChecks are the checks of the health report: PostgreSQL always,
+// Redis and the bucket when they are configured.
+func dependencyChecks(pool interface{ Ping(context.Context) error }, rdb *redis.Client, bucket *cisvcblob.Bucket) []probe.Check {
+	checks := []probe.Check{{Name: probe.Postgres, Probe: pool.Ping}}
+	if rdb != nil {
+		checks = append(checks, probe.Check{Name: probe.Redis, Probe: func(ctx context.Context) error {
+			return rdb.Ping(ctx).Err()
+		}})
+	}
+	if bucket != nil {
+		checks = append(checks, probe.Check{Name: probe.Bucket, Probe: func(ctx context.Context) error {
+			ok, err := bucket.IsAccessible(ctx)
+			if err == nil && !ok {
+				err = errors.New("bucket not found")
+			}
+			return err
+		}})
+	}
+	return checks
+}
+
+// startMetrics serves /metrics and /healthz on addr over plain HTTP, for
+// Prometheus and the console's health dashboard on the instance network.
+// An empty addr turns it off and returns a nil server.
+func startMetrics(ctx context.Context, log *slog.Logger, addr string, h http.Handler) (*http.Server, error) {
+	if addr == "" {
+		log.Info("metrics port off", slog.String("variable", config.EnvMetricsAddr))
+		return nil, nil
+	}
+	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s: %w", addr, err)
+	}
+	srv := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	go func() {
+		if err := srv.Serve(lis); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics port stopped", slog.String("err", err.Error()))
+		}
+	}()
+	log.Info("serving /metrics and /healthz", slog.String("metrics_addr", lis.Addr().String()))
+	return srv, nil
 }
 
 // startRelay starts the outbox relay when subscribers are configured. The

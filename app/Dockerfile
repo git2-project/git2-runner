@@ -28,10 +28,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -o /out/bin/ ./cmd/ci-svc ./cmd/git2-runner \
  && mkdir -p /out/etc/git2-runner
 
-# ci-svc: internal port 9090 (instance network only) and runner port 9091.
+# ci-svc: internal port 9090 (instance network only), runner port 9091, and
+# 9092 for /metrics and /healthz (instance network only).
 FROM gcr.io/distroless/static-debian12:nonroot AS ci-svc
 COPY --from=build /out/bin/ci-svc /usr/local/bin/ci-svc
-EXPOSE 9090 9091
+EXPOSE 9090 9091 9092
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/local/bin/ci-svc"]
 

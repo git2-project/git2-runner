@@ -195,3 +195,38 @@ func TestParseEventSinks(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMetricsAddr(t *testing.T) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	env := func(kv ...string) map[string]string {
+		m := map[string]string{EnvPostgresDSN: "postgres://x", EnvSecretsKey: base64.StdEncoding.EncodeToString(key)}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
+	}
+	for _, tc := range []struct {
+		value, want string
+		ok          bool
+	}{
+		{"", DefaultMetricsAddr, true},
+		{"off", "", true},
+		{"127.0.0.1:9192", "127.0.0.1:9192", true},
+		{":9300", ":9300", true},
+		{"9092", "", false},
+		{"no", "", false},
+	} {
+		vars := env()
+		if tc.value != "" {
+			vars = env(EnvMetricsAddr, tc.value)
+		}
+		cfg, err := parse(lookup(vars))
+		switch {
+		case !tc.ok && (err == nil || !strings.Contains(err.Error(), EnvMetricsAddr)):
+			t.Errorf("%q: err = %v, want one naming %s", tc.value, err, EnvMetricsAddr)
+		case tc.ok && (err != nil || cfg.MetricsAddr != tc.want):
+			t.Errorf("%q: addr %q, err %v; want %q", tc.value, cfg.MetricsAddr, err, tc.want)
+		}
+	}
+}
