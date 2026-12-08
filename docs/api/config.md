@@ -86,6 +86,16 @@ Only ci-svc connects, never runners. Keys and channels all start with `ci:`: the
 
 All tags of one push are the same image, for both platforms (one manifest list). A runner built from a release reports its version (`0.5.0`); one built from `main` reports `main-<7-char sha>`. The packages are public, so pulling needs no login: GitHub creates a package as private on its first publish, and an org owner switches it to public once (the organization must allow public packages).
 
+**A release is two tags on the same commit.** `vX.Y.Z` publishes the images. `app/vX.Y.Z` is the Go module's version: the module lives in `app/`, so Go counts only `app/…` tags. git2 imports `ci.v1` from it, as `github.com/git2-project/git2-runner/app vX.Y.Z`.
+
+```sh
+git tag -a vX.Y.Z <commit> -m "vX.Y.Z: <summary>"
+git tag -a app/vX.Y.Z <commit> -m "app/vX.Y.Z: the Go module of vX.Y.Z"
+git push origin vX.Y.Z app/vX.Y.Z
+```
+
+Never move or reuse a tag: the Go module proxy keeps the first one forever. The first release was `v0.5.0` and `app/v0.5.0`, on `78c4460` (8 Dec 2026).
+
 | Target | Name | Runs as | Ports | Volumes |
 |---|---|---|---|---|
 | `ci-svc` | `ghcr.io/git2-project/ci-svc` | user 65532 (distroless `nonroot`) | `9090` internal, `9091` runner | none: ci-svc is stateless |
