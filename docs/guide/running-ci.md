@@ -52,7 +52,7 @@ ci-svc refuses to start, and says why in `docker compose logs ci-svc`, when:
 - git2's migrations 003, 006 or 007 are not applied (the `migrate` service applies them first);
 - `GIT2_CI_SECRETS_KEY` is missing, or is not the key the stored secrets were encrypted with. The message names both keys.
 
-**Artifacts** need a bucket. Set `GIT2_CISVC_BUCKET_URL`: the instance bucket that backups use, either `file:///var/lib/git2/bucket` (a directory, on one machine) or `s3://<bucket>?region=<region>&endpoint=<url>&use_path_style=true` with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. ci-svc writes only under `ci/`. Without it, jobs keep no artifacts and say so in their log. `GIT2_CISVC_ARTIFACT_MAX_MB` (default 100) caps one job's.
+**Artifacts** need a bucket. Set `GIT2_CISVC_BUCKET_URL`: the instance bucket that backups use, either `file:///var/lib/git2/bucket` (a directory, on one machine) or `s3://<bucket>?region=<region>&endpoint=<url>&use_path_style=true` with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. ci-svc writes only under `ci/`. Without it, jobs keep no artifacts and say so in their log. `GIT2_CISVC_ARTIFACT_MAX_MB` (default 10, the largest download Dash serves) caps one job's.
 
 **Keep `GIT2_CI_SECRETS_KEY` with your backups.** Every CI secret is encrypted with it; without it they are unreadable. `git2ctl` keeps it in `git2.yaml`, which the backup includes.
 

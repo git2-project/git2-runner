@@ -23,7 +23,7 @@
 
 ## Consequences
 
-- Artifacts pass through ci-svc, so one large upload uses one ci-svc stream. It streams to the bucket, so memory stays flat. The 100 MiB default keeps it small.
+- Artifacts pass through ci-svc, so one large upload uses one ci-svc stream. It streams to the bucket, so memory stays flat. The default limit keeps it small: 100 MiB at first, 10 MiB since 8 Dec, the largest download Dash serves (git2#83).
 - Jobs of later stages do not get earlier jobs' artifacts yet (GitLab's `dependencies`). That would be a `GetJobArtifacts`-style RPC on the runner port and a key in `.git2-ci.yml`, later if needed.
 - No failure reason of its own for "artifacts too large": v0's `failure_reason` CHECK has none, and the log says what happened. It can come with the next migration that touches `ci_svc.jobs`.
 - A crash between writing the object and its row leaves an orphan object under `ci/artifacts/`. It is small, and a bucket lifecycle rule on `ci/artifacts/` older than 365 days would catch it.

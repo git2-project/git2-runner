@@ -126,8 +126,8 @@ func TestParseArtifactSettings(t *testing.T) {
 	}
 
 	cfg, err := parse(lookup(env()))
-	if err != nil || cfg.BucketURL != "" || cfg.ArtifactMaxBytes != 100<<20 {
-		t.Errorf("default: bucket %q, %d bytes, %v; want no bucket and 100 MiB", cfg.BucketURL, cfg.ArtifactMaxBytes, err)
+	if err != nil || cfg.BucketURL != "" || cfg.ArtifactMaxBytes != 10<<20 {
+		t.Errorf("default: bucket %q, %d bytes, %v; want no bucket and 10 MiB", cfg.BucketURL, cfg.ArtifactMaxBytes, err)
 	}
 	for _, ok := range []string{"file:///var/lib/git2/bucket", "s3://git2?region=eu-central-1&endpoint=https://s3.example.com&use_path_style=true"} {
 		if cfg, err := parse(lookup(env(EnvBucketURL, ok))); err != nil || cfg.BucketURL != ok {
