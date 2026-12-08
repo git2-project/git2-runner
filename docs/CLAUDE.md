@@ -13,7 +13,7 @@ Everything in `docs/` is written for **people outside this repo**: the other lan
 
 | Path | What | Source of truth? |
 |---|---|---|
-| `api/` | Reference for our gRPC API, events, `.git2-ci.yml` and config. One file per area (`pipelines.md`, `runners.md`, `secrets.md`, `events.md`, `ci-yaml.md`, `config.md`), plus `deploy.md`, the deploy manual that gathers them for Deploy | Yes, together with the `.proto` files |
+| `api/` | Reference for our gRPC API, events, `.git2-ci.yml` and config. One file per area (`pipelines.md`, `runners.md`, `secrets.md`, `events.md`, `ci-yaml.md`, `config.md`, `observability.md`), plus `deploy.md`, the deploy manual that gathers them for Deploy | Yes, together with the `.proto` files |
 | `guide/` | Task-oriented guides for people: `using-ci.md` (developers writing `.git2-ci.yml`), `running-ci.md` (instance admins), `examples/*.yml` (parsed by `app/internal/ciyaml/examples_test.go`). Dash's user guide links here | No. They follow `api/`; update them in the same PR when a user or admin would notice the change |
 | `version_notes/<year>/<month>/<day>_<month>.md` | What changed on one day and what each lane must do about it | No. It summarizes a change and links to `api/` |
 | `version_notes/overview.md` | One line per note, newest first | Index |

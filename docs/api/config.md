@@ -20,6 +20,7 @@ Both log JSON to stdout and stop gracefully on SIGTERM (ci-svc within 20 s; the 
 | `GIT2_CI_SECRETS_KEY` | required | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts every CI secret. **Secret, and must be in every backup** (below) |
 | `GIT2_CISVC_GRPC_ADDR` | `:9090` | Internal port: pipelines, runner admin, secrets. Expose only inside the instance network |
 | `GIT2_CISVC_RUNNER_ADDR` | `:9091` | Runner port: the only port build hosts reach |
+| `GIT2_CISVC_METRICS_ADDR` | `:9092` | Metrics port, plain HTTP: `/metrics` for Prometheus and `/healthz` with each dependency's state, for the console's health dashboard ([observability.md](observability.md)). Instance network only, like 9090. `off` turns it off |
 | `GIT2_CISVC_RUNNER_TLS_CERT`, `GIT2_CISVC_RUNNER_TLS_KEY` | empty | PEM files for TLS on the runner port. Set both, or neither and terminate TLS in front of the port (an ingress that passes HTTP/2 through) |
 | `GIT2_CISVC_DEV` | `false` | Development only: gRPC reflection, and allows `GIT2_CISVC_DEV_CONFIG_DIR` |
 | `GIT_SVC_GRPC_ADDR` | empty | git-svc's gRPC address, `host:port` (Compose: `git-svc:9090`). ci-svc reads `.git2-ci.yml` there at the pushed commit, with `CommitService.GetBlob`, and each job's files with `CommitService.GetArchive` (git2-codeplane `v0.4.0` or later). The same variable name as git2's gateway. **Empty: pushes cannot start pipelines**, and ci-svc logs a warning at startup; delivered pushes wait in `ci_svc.inbox` and start their pipelines once it is set. git-svc being down never stops ci-svc: a trigger then answers `UNAVAILABLE`, and a delivered push is retried |
@@ -39,11 +40,13 @@ At startup ci-svc:
 1. connects to PostgreSQL and **refuses to start if a `ci_svc` table or column is missing**: git2's `003_ci_pipelines.sql`, `006_ci_inbox_and_attempts.sql` or `007_ci_runner_health.sql` has not been applied. Without `013_ci_artifacts.sql` it starts with **artifacts off** and logs a warning; apply it and restart ci-svc to turn them on;
 2. **refuses to start if stored CI secrets were encrypted with a different key** than `GIT2_CI_SECRETS_KEY`, naming both key IDs (`k1:…`): you restored a database without its key;
 3. connects to Redis if configured. An unreachable Redis is only a warning; ci-svc keeps retrying and works without it;
-4. serves both ports.
+4. checks PostgreSQL, Redis and the bucket once, then serves both gRPC ports and the metrics port.
 
-Health: the standard gRPC health service on both ports (`grpc.health.v1.Health/Check`, service `""`), `SERVING` while ci-svc serves, `NOT_SERVING` during shutdown. Use it for liveness and readiness probes. A Redis outage never makes ci-svc unready.
+Health: the standard gRPC health service on both ports (`grpc.health.v1.Health/Check`, service `""`), `SERVING` while ci-svc serves, `NOT_SERVING` during shutdown. Use it for liveness and readiness probes. An outage of PostgreSQL, Redis or the bucket never makes ci-svc unready: it keeps serving and recovers when they are back.
 
-- **In a container:** `ci-svc health` asks that service at `127.0.0.1` on the port of `GIT2_CISVC_GRPC_ADDR` (default 9090) and exits 0 only for `SERVING`, within 3 s. It reads no other variable, so the check never fails on a setting only the service needs. `-addr host:port` checks another address. The image has no shell, so write the check in exec form:
+What each dependency is doing is reported separately, every 10 s: on the internal port under the service names `postgres`, `redis` and `bucket`, and on the metrics port as `GET /healthz` ([observability.md](observability.md#health-of-the-dependencies-fr-07)). Those are for the console's health dashboard and for people, not for probes.
+
+- **In a container:** `ci-svc health` asks that service at `127.0.0.1` on the port of `GIT2_CISVC_GRPC_ADDR` (default 9090) and exits 0 only for `SERVING`, within 3 s. It reads no other variable, so the check never fails on a setting only the service needs. `-addr host:port` checks another address; `-service postgres` (or `redis`, `bucket`) checks one dependency instead, for a person at a shell, not for the container's health check. The image has no shell, so write the check in exec form:
   ```yaml
   healthcheck:
     test: ["CMD", "/usr/local/bin/ci-svc", "health"]
