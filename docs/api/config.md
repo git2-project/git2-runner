@@ -27,7 +27,7 @@ Both log JSON to stdout and stop gracefully on SIGTERM (ci-svc within 20 s; the 
 | `GIT2_CISVC_EVENT_SINKS` | empty | Who receives ci-svc's events ([events.md](events.md#delivery)): `host:port=type|type`, comma-separated, for example `dash-api:9090=ci.v1.PipelineFinished|ci.v1.JobFinished`. The same format as git-svc's `GIT2_GITSVC_EVENT_SINKS`. Types are `ci.v1.PipelineCreated`, `ci.v1.PipelineFinished` and `ci.v1.JobFinished`; anything else stops ci-svc at startup. Each address must serve `events.v1.EventSink` on the instance network. **Empty: the relay is off**, and events wait in the outbox until it is set |
 | `GIT2_CISVC_SOURCE_MAX_MB` | `256` | Largest commit, in MiB (1 to 10240), that ci-svc streams to a runner for a job's workspace. A larger one fails the job before its script runs. The archive passes through ci-svc piece by piece, so the limit costs ci-svc no memory; the runner keeps it in a temporary file while it copies it into the job's volume |
 | `GIT2_CISVC_BUCKET_URL` | empty | The instance bucket, for job artifacts. `file:///var/lib/git2/bucket` (a directory, one machine) or `s3://<bucket>?region=<region>&endpoint=<url>&use_path_style=true` (any S3-compatible store, MinIO included; credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`). ci-svc writes only under the prefix `ci/` (A-06), in `ci/artifacts/<job_id>/`. With `file://`, ci-svc creates the directory if missing and writes its temporary files inside it, so a read-only or tmpfs `/tmp` is fine. **Empty: jobs keep no artifacts**; their runners log a warning and the jobs still succeed. ci-svc refuses to start if the bucket can't be opened. **S3 credentials:** ci-svc's code stays under `ci/`, but the credentials are what limits it: give them a bucket policy for `ci/*` only, so ci-svc can never touch the backups in the same bucket |
-| `GIT2_CISVC_ARTIFACT_MAX_MB` | `100` | Largest artifact of one job, in MiB (1 to 10240). A larger one fails its job with the reason in the log. It streams through ci-svc to the bucket, so the limit costs no memory |
+| `GIT2_CISVC_ARTIFACT_MAX_MB` | `10` | Largest artifact of one job, in MiB (1 to 10240), counted compressed. A larger one fails its job with the reason in the log. It streams through ci-svc to the bucket, so the limit costs no memory. The default is the largest download Dash serves today; raise it only for clients that read `DownloadArtifact` themselves |
 | `GIT2_CISVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 ci-svc lists every invalid variable at once and exits with code 1. It never logs the DSN, the Redis password or the key.
@@ -82,6 +82,16 @@ Only ci-svc connects, never runners. Keys and channels all start with `ci:`: the
 | every release tag `vX.Y.Z` | `:X.Y.Z`, `:X.Y`, `:sha-<7-char sha>`, and `:latest` unless it is a pre-release (`vX.Y.Z-rc.1`) | installs: pin `:X.Y.Z` |
 
 All tags of one push are the same image, for both platforms (one manifest list). A runner built from a release reports its version (`0.5.0`); one built from `main` reports `main-<7-char sha>`. The packages are public, so pulling needs no login: GitHub creates a package as private on its first publish, and an org owner switches it to public once (the organization must allow public packages).
+
+**A release is two tags on the same commit.** `vX.Y.Z` publishes the images. `app/vX.Y.Z` is the Go module's version: the module lives in `app/`, so Go counts only `app/…` tags. git2 imports `ci.v1` from it, as `github.com/git2-project/git2-runner/app vX.Y.Z`.
+
+```sh
+git tag -a vX.Y.Z <commit> -m "vX.Y.Z: <summary>"
+git tag -a app/vX.Y.Z <commit> -m "app/vX.Y.Z: the Go module of vX.Y.Z"
+git push origin vX.Y.Z app/vX.Y.Z
+```
+
+Never move or reuse a tag: the Go module proxy keeps the first one forever. The first release was `v0.5.0` and `app/v0.5.0`, on `78c4460` (8 Dec 2026).
 
 | Target | Name | Runs as | Ports | Volumes |
 |---|---|---|---|---|

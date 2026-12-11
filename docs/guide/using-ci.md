@@ -186,7 +186,7 @@ build:
 - `*` stays within one directory: `*.xml` matches `report.xml`, not `test/report.xml` (write `test/*.xml`).
 - The job page offers them as one download, `artifacts.tar.gz`, until they expire.
 - If nothing matched, the log says so and the job still passes.
-- If they are larger than your instance's limit (100 MiB by default), the job fails with the reason in the log.
+- If they are larger than your instance's limit (10 MiB by default, compressed), the job fails with the reason in the log.
 - Later jobs don't get them yet: each job starts from the commit's files.
 
 ## When a job fails

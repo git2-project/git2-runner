@@ -143,7 +143,7 @@ The files go to ci-svc as one gzip-compressed tar, `artifacts.tar.gz`, stored in
 
 - Nothing matched: a warning in the log, and the job still succeeds.
 - The script failed or timed out: nothing is kept.
-- Larger than the instance's limit (100 MiB by default): the job fails, with the reason in the log.
+- Larger than the instance's limit (10 MiB by default, compressed): the job fails, with the reason in the log.
 - The instance has no bucket: a warning in the log, and the job still succeeds.
 - Artifacts are not passed to later jobs yet; each job starts from the commit's files only.
 

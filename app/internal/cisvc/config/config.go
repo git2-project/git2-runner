@@ -54,8 +54,10 @@ const (
 	DefaultSourceMaxMB = 256
 	// maxSourceMB is the largest value EnvSourceMaxMB accepts (10 GiB).
 	maxSourceMB = 10240
-	// DefaultArtifactMaxMB caps one job's artifacts (UploadArtifact).
-	DefaultArtifactMaxMB = 100
+	// DefaultArtifactMaxMB caps one job's artifacts (UploadArtifact). It
+	// matches the largest download Dash serves (git2#83), so an artifact
+	// nobody could download fails its job instead of being stored.
+	DefaultArtifactMaxMB = 10
 	// maxArtifactMB is the largest value EnvArtifactMaxMB accepts (10 GiB).
 	maxArtifactMB = 10240
 )

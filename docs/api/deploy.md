@@ -83,7 +83,7 @@ The full reference is [config.md](config.md). These are the values to use per en
 | `GIT2_CISVC_EVENT_SINKS` | empty for now | empty for now | later `dash-api:<port>=ci.v1.PipelineFinished\|ci.v1.JobFinished`, once Dash serves `EventSink` |
 | `GIT2_CISVC_BUCKET_URL` | `file:///var/lib/git2/bucket` | `s3://<bucket>?region=…&endpoint=…&use_path_style=true` | empty: no artifacts. With `file://`, ci-svc creates the directory and keeps temporary files inside it |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | only with `s3://` | Secret | scope them with a bucket policy to `ci/*` only |
-| `GIT2_CISVC_ARTIFACT_MAX_MB` | unset (100) | value | largest artifact of one job |
+| `GIT2_CISVC_ARTIFACT_MAX_MB` | unset (10) | value | largest artifact of one job; Dash downloads at most 10 MiB |
 | `GIT2_CISVC_SOURCE_MAX_MB` | unset (256) | value | largest commit a job gets |
 | `GIT2_CISVC_RUNNER_TLS_CERT`, `_KEY` | with `compose.tls.yaml` (section 7) | Secret mounted as files | or terminate TLS in front of 9091 |
 | `GIT2_CISVC_GRPC_ADDR`, `GIT2_CISVC_RUNNER_ADDR` | unset (`:9090`, `:9091`) | unset | |
