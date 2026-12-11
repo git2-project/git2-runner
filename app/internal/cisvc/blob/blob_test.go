@@ -68,3 +68,51 @@ func TestOpenCreatesTheDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func openDir(t *testing.T, dir string) *Bucket {
+	t.Helper()
+	b, err := Open(t.Context(), "file:///"+strings.TrimPrefix(filepath.ToSlash(dir), "/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	return b
+}
+
+// Check writes ci/.healthz once and then only reads it.
+func TestCheckWritesTheMarkerOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	b := openDir(t, dir)
+	if err := Check(t.Context(), b); err != nil {
+		t.Fatalf("first check: %v", err)
+	}
+	marker := filepath.Join(dir, "ci", HealthKey)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("no marker at ci/%s: %v", HealthKey, err)
+	}
+	// A marker with other content is read, not rewritten.
+	if err := os.WriteFile(marker, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(t.Context(), b); err != nil {
+		t.Fatalf("second check: %v", err)
+	}
+	if got, _ := os.ReadFile(marker); string(got) != "kept" {
+		t.Errorf("the marker was rewritten: %q", got)
+	}
+}
+
+// A bucket ci-svc cannot write to is down.
+func TestCheckFailsWhenTheBucketIsUnusable(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	b := openDir(t, dir)
+	// A file where the ci/ directory should be: nothing can be written.
+	if err := os.WriteFile(filepath.Join(dir, "ci"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(t.Context(), b); err == nil {
+		t.Error("check passed on a bucket that cannot hold ci/")
+	}
+}

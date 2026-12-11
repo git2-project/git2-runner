@@ -83,7 +83,7 @@ The full reference is [config.md](config.md). These are the values to use per en
 | `GIT_SVC_GRPC_ADDR` | `git-svc:9090` | `<git-svc service>:9090` | empty: pushes start nothing (ci-svc warns) |
 | `GIT2_CISVC_EVENT_SINKS` | empty for now | empty for now | later `dash-api:<port>=ci.v1.PipelineFinished\|ci.v1.JobFinished`, once Dash serves `EventSink` |
 | `GIT2_CISVC_BUCKET_URL` | `file:///var/lib/git2/bucket` | `s3://<bucket>?region=…&endpoint=…&use_path_style=true` | empty: no artifacts. With `file://`, ci-svc creates the directory and keeps temporary files inside it |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | only with `s3://` | Secret | scope them with a bucket policy to `ci/*` only |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | only with `s3://` | Secret | scope them with a bucket policy to `ci/*` only: get, put and delete objects. ci-svc never lists the bucket, so no `s3:ListBucket` |
 | `GIT2_CISVC_ARTIFACT_MAX_MB` | unset (10) | value | largest artifact of one job; Dash downloads at most 10 MiB |
 | `GIT2_CISVC_SOURCE_MAX_MB` | unset (256) | value | largest commit a job gets |
 | `GIT2_CISVC_RUNNER_TLS_CERT`, `_KEY` | with `compose.tls.yaml` (section 7) | Secret mounted as files | or terminate TLS in front of 9091 |
@@ -442,10 +442,11 @@ The script we used, with its results, can be shared on request. It drives a kept
 | `CI_SVC_GRPC_ADDR=ci-svc:9090` on the `git2` service with `--profile ci`, for Dash's pipeline pages (git2#83) | asked on git2-deploy#37 |
 | Expose 9092 on the Compose network; scrape it if the stack has Prometheus; Helm `metrics` port | this page, section 11; [observability.md](observability.md) |
 | Helm: ci-svc Deployment, two Services, probes, Secret, NetworkPolicy | #35 item 5, #33 |
-| Bucket for ci-svc (volume with uid 65532, or the backup bucket); S3 policy for `ci/*` | #35, item 6 |
+| Bucket for ci-svc (volume with uid 65532, or the backup bucket); S3 policy for `ci/*` | #35 item 6, volume done in #37 |
 | Print the `registration-token` command after `install --with-ci` | section 5, done in #37 |
 | Warn about the push backlog when CI is turned on later | section 5, done in #37 |
-| Review migration 013 | git2#80 |
+| Review migration 013 | git2#80, approved |
+| S3 lifecycle rule: delete `ci/artifacts/` objects older than 365 days | 8 Dec note |
 | CI part of the restore test (M4) | runner #22, with you |
 
 ## Canonical references

@@ -56,3 +56,23 @@ func withDefaults(u *url.URL) *url.URL {
 	out.RawQuery = q.Encode()
 	return &out
 }
+
+// HealthKey is the small object Check reads, relative to Prefix, so it is
+// ci/.healthz in the bucket.
+const HealthKey = ".healthz"
+
+// Check tells whether ci-svc can use the bucket, with only the object
+// permissions it already needs on ci/* (get and put). It never lists the
+// bucket: S3 credentials limited to ci/* have no s3:ListBucket. It reads
+// HealthKey, and when that fails (the object is missing, which S3 reports
+// as access denied without ListBucket), writes it and reads it again.
+func Check(ctx context.Context, b *Bucket) error {
+	if _, err := b.ReadAll(ctx, HealthKey); err == nil {
+		return nil
+	}
+	if err := b.WriteAll(ctx, HealthKey, []byte("ci-svc\n"), nil); err != nil {
+		return err
+	}
+	_, err := b.ReadAll(ctx, HealthKey)
+	return err
+}

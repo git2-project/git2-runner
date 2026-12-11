@@ -19,7 +19,7 @@ Every 10 seconds ci-svc checks what it depends on, each with a 2-second timeout:
 |---|---|---|
 | `postgres` | a ping on its pool | always |
 | `redis` | `PING` | when `REDIS_ADDR` is set |
-| `bucket` | lists one key under `ci/` | when `GIT2_CISVC_BUCKET_URL` is set |
+| `bucket` | reads the small object `ci/.healthz`, and writes it when it is missing. It never lists the bucket, so credentials limited to `ci/*` are enough | when `GIT2_CISVC_BUCKET_URL` is set |
 
 `GET /healthz` answers from the latest results; a request never runs a check itself.
 

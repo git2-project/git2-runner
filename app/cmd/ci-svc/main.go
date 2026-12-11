@@ -236,11 +236,9 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	internal = server.NewInternal(deps, cfg.Dev)
 	runnerSrv := server.NewRunner(deps, tlsConfig)
 	// The first results before serving, so the health service and the
-	// report are complete from the first request on.
+	// report are complete from the first request on. onChange reports
+	// each dependency's first result to the health service.
 	prober.CheckNow(ctx)
-	for name, st := range prober.Snapshot() {
-		internal.SetDependency(name, st.Up)
-	}
 	go prober.Run(ctx, probeEvery)
 	lc := &net.ListenConfig{}
 	internalLis, err := lc.Listen(ctx, "tcp", cfg.GRPCAddr)
@@ -298,12 +296,10 @@ func dependencyChecks(pool interface{ Ping(context.Context) error }, rdb *redis.
 		}})
 	}
 	if bucket != nil {
+		// It reads ci/.healthz and never lists: credentials limited to ci/*
+		// have no s3:ListBucket.
 		checks = append(checks, probe.Check{Name: probe.Bucket, Probe: func(ctx context.Context) error {
-			ok, err := bucket.IsAccessible(ctx)
-			if err == nil && !ok {
-				err = errors.New("bucket not found")
-			}
-			return err
+			return cisvcblob.Check(ctx, bucket)
 		}})
 	}
 	return checks
