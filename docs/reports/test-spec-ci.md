@@ -95,22 +95,22 @@ Each row is one test case. The tests are Go test functions in `app/`, or E2E che
 | TC-CI-09 | FR-54, NFR-21 | With Redis down, wake-ups fall back to polling and pipelines still finish | Unit, E2E | `TestRedisDown`, S7 | Pass |
 | TC-CI-10 | FR-54 | ci-svc is restarted in the middle of a job; the job still finishes | E2E | S8 | Pass |
 | TC-CI-11 | FR-55 | Each job gets a fresh container, network and volume, all removed afterwards; a restarted runner removes what a crash left | Integration, E2E | `TestRun`, `TestRemoveLeftovers`, `TestRunLabelsWithRunnerID`, S6, S9 | Pass |
-| TC-CI-12 | NFR-07 | The job container is not privileged, has `no-new-privileges`, and has CPU, memory and process limits (`docker inspect`) | Integration | to add: a Docker test that inspects the running container | **Planned** |
+| TC-CI-12 | NFR-07 | The job container is not privileged, has `no-new-privileges`, and has CPU, memory and process limits (`docker inspect`) | Integration | to add: a Docker test that inspects the running container (#74) | **Planned** |
 | TC-CI-13 | FR-56 | The log streams while the job runs and is stored whole. After a lost answer the runner resends from the confirmed offset. Secret values appear as `[MASKED]` | Unit, E2E | `TestLogShipperResendsAtConfirmedOffset`, `TestRunJobShipsWholeMaskedLog`, `TestMasker`, S1 | Pass |
 | TC-CI-14 | FR-57 | Artifacts are stored, listed and downloaded with a matching SHA-256. An archive over the limit is refused and nothing is kept. Expired ones are deleted | Integration, Unit, E2E | `TestStoreListOpenAndReplace`, `TestStoreRefusesTooLargeAndKeepsNothing`, `TestExpireDeletesBytesAndRow`, `TestArtifacts`, `TestRunJobStopsCollectingPastTheLimit`, S1 | Pass |
 | TC-CI-15 | FR-60 | Cancel stops queued jobs at once and running ones within about 15 s. Cancel racing with a result ends in one final state. Retry makes a new attempt in the same pipeline | Integration, E2E | `TestCancelAndReaper`, `TestCancelRacesWithResults`, `TestRetryJob`, S3, S6 | Pass |
 | TC-CI-16 | FR-61 | Failure reasons: `script_failure` (with the exit code), `timeout`, `image_pull_failure`, `runner_lost` and `runner_system_failure` | Integration, Unit, E2E | `TestRunJobResult`, `TestRunTimeout`, `TestRunMissingImage`, `TestRunJobLost`, `TestCancelAndReaper` (reaper), `TestRunJobSourceFailures`, S2, S9 | Pass |
 | TC-CI-17 | FR-62, NFR-06 | Secrets are write-only: no API returns a value, and the database holds only ciphertext. ci-svc refuses to start with another key | Integration, Unit | `TestSecretsAPI`, `TestSealOpen`, `TestWrongKey` | Pass |
 | TC-CI-18 | FR-66, NFR-03 | A registration token works once and a reused one fails; runner tokens are stored as hashes | Integration, Unit | `TestRunnerAuthAndAdmin`, `TestToken` | Pass |
-| TC-CI-19 | FR-66 | An expired registration token fails | Integration | to add to `TestRunnerAuthAndAdmin` | **Planned** |
+| TC-CI-19 | FR-66 | An expired registration token fails | Integration | to add to `TestRunnerAuthAndAdmin` (#75) | **Planned** |
 | TC-CI-20 | FR-67 | Runners are listed by status; a paused runner gets no job while one waits; a deleted runner's token stops working at once | Integration, E2E | `TestRunnerAuthAndAdmin`, `TestMonitoring`, S10, S11 | Pass |
-| TC-CI-21 | NFR-22 | A database fault during a runner's call answers `UNAVAILABLE`, never `UNAUTHENTICATED`, so the runner keeps its token | Unit | to add: the runner-auth interceptor with a failing store | **Planned** |
+| TC-CI-21 | NFR-22 | A database fault during a runner's call answers `UNAVAILABLE`, never `UNAUTHENTICATED`, so the runner keeps its token | Unit | to add: the runner-auth interceptor with a failing store (#76) | **Planned** |
 | TC-CI-22 | NFR-26 | Artifacts work with a directory bucket (`file://`) | Unit, Integration, E2E | `TestOpenUsesTheCIPrefix`, `TestFileURLsWriteTheirTemporaryFilesInTheBucket`, artifact tests, S1 | Pass |
-| TC-CI-23 | NFR-26 | Artifacts work with an S3-compatible bucket (MinIO) | Integration | to add: one artifact round trip against MinIO in a container | **Planned** |
+| TC-CI-23 | NFR-26 | Artifacts work with an S3-compatible bucket (MinIO) | Integration | to add: one artifact round trip against MinIO in a container (#77) | **Planned** |
 | TC-CI-24 | FR-07 | The health report lists PostgreSQL, Redis and the bucket. Stopping Redis shows it `down` (HTTP 503), while ci-svc keeps serving | Unit, manual | `TestReportFollowsTheChecks`, `TestCheckWritesTheMarkerOnce`, `TestHealthServiceFlag`; by hand on 8 Dec (Redis stopped → 503 within 10 s) | Pass (#69) |
 | TC-CI-25 | NFR-32 | `/metrics` exports the queue, job durations, failures by reason, runners and requests; the database numbers are correct | Unit, Integration | `TestExportsTheStats`, `TestStats`, `TestInterceptorsCountRequests` | Pass (#69). Traces: #70, not built |
-| TC-CI-26 | NFR-13 | A job queued on an idle runner starts within 5 s | E2E (timed) | S1 bounds it (push to green pipeline in 5 s). To add: queued-to-started from the job's timestamps over 20 runs, and the `git2_ci_job_queue_wait_seconds` histogram | **Planned** |
-| TC-CI-27 | NFR-14 | A log line reaches ci-svc's log stream within 2 s; with Dash, it reaches the browser within 2 s | E2E (timed) | To add: timestamped `echo` in a job against `StreamJobLog`. With Dash's pages (git2#83) for the browser part | **Planned** |
+| TC-CI-26 | NFR-13 | A job queued on an idle runner starts within 5 s | E2E (timed) | S1 bounds it (push to green pipeline in 5 s). To add: queued-to-started from the job's timestamps over 20 runs, and the `git2_ci_job_queue_wait_seconds` histogram (#78) | **Planned** |
+| TC-CI-27 | NFR-14 | A log line reaches ci-svc's log stream within 2 s; with Dash, it reaches the browser within 2 s | E2E (timed) | To add: timestamped `echo` in a job against `StreamJobLog`. With Dash's pages (git2#83) for the browser part (#78) | **Planned** |
 | TC-CI-28 | R-09, M4 | A restore onto a new server: ci-svc starts with the restored secrets key; pipelines, logs and secrets are readable; runners work again | System | git2-runner#22, with the Platform lane's restore test | **Planned (18 Dec)** |
 
 ## 4. Results (as of 11 Dec)
@@ -160,10 +160,12 @@ Open defects from these tests: none.
 
 ## 5. Still to test, by Fri 18 Dec
 
-1. **TC-CI-12**, NFR-07: a Docker test that inspects the job container (privileges, limits).
-2. **TC-CI-19, TC-CI-21:** an expired registration token, and a database fault that must not read as `UNAUTHENTICATED`.
-3. **TC-CI-23**, NFR-26: an artifact round trip against MinIO.
-4. **TC-CI-26, TC-CI-27**, NFR-13 and NFR-14: timed runs; the browser half needs Dash's pages.
+Tracked in #73, one sub-issue each:
+
+1. **TC-CI-12**, NFR-07: a Docker test that inspects the job container (privileges, limits). #74.
+2. **TC-CI-19, TC-CI-21:** an expired registration token (#75), and a database fault that must not read as `UNAUTHENTICATED` (#76).
+3. **TC-CI-23**, NFR-26: an artifact round trip against MinIO. #77.
+4. **TC-CI-26, TC-CI-27**, NFR-13 and NFR-14: timed runs; the browser half needs Dash's pages, which wait on git2#103. #78.
 5. **TC-CI-28**, the M4 restore test, and a fault test on a separate build VM (git2-runner#22).
 6. Rerun the E2E script on the release used for the demo, and update section 4.
 
