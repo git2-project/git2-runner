@@ -902,3 +902,48 @@ func TestCancelRacesWithResults(t *testing.T) {
 		}
 	})
 }
+
+// TestExpiredRegistrationToken: a registration token past its expires_at
+// is refused like a used one, and creates no runner (FR-66, TC-CI-19).
+func TestExpiredRegistrationToken(t *testing.T) {
+	forEachMode(t, func(t *testing.T, e *env) {
+		ctx := t.Context()
+		desc := "expired-" + e.tag
+		tok, err := e.admin.CreateRegistrationToken(ctx, &civ1.CreateRegistrationTokenRequest{
+			Description: desc, ExpiresIn: durationpb.New(time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("CreateRegistrationToken: %v", err)
+		}
+		t.Cleanup(func() {
+			_, _ = e.pool.Exec(context.Background(), `DELETE FROM ci_svc.registration_tokens WHERE description = $1`, desc)
+		})
+		if _, err := e.pool.Exec(ctx, `
+			UPDATE ci_svc.registration_tokens SET expires_at = now() - interval '1 second'
+			WHERE description = $1`, desc); err != nil {
+			t.Fatal(err)
+		}
+
+		name := "runner-" + e.tag
+		_, err = e.rs.RegisterRunner(ctx, &civ1.RegisterRunnerRequest{
+			RegistrationToken: tok.GetToken(), Name: name, Labels: []string{e.tag},
+			Executor: "docker", Version: "0.1.0", Platform: "linux/amd64",
+		})
+		wantCode(t, "RegisterRunner with an expired token", err, codes.Unauthenticated)
+		if !strings.Contains(status.Convert(err).Message(), "invalid, used or expired") {
+			t.Errorf("message = %q, want the one answer for every bad token", status.Convert(err).Message())
+		}
+
+		var runners, used int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM ci_svc.runners WHERE name = $1`, name).Scan(&runners); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.pool.QueryRow(ctx, `
+			SELECT count(*) FROM ci_svc.registration_tokens WHERE description = $1 AND used_at IS NOT NULL`, desc).Scan(&used); err != nil {
+			t.Fatal(err)
+		}
+		if runners != 0 || used != 0 {
+			t.Fatalf("after the refusal: %d runners named %q, %d tokens marked used; want 0 and 0", runners, name, used)
+		}
+	})
+}
