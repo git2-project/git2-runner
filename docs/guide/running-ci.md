@@ -92,6 +92,8 @@ Per-job limits are in the runner's `config.json`, section `docker`: `memory_mb` 
 
 **Instance secrets** (every repository's jobs get them) are set in the console (git2#36). Repository owners set repository secrets in Dash.
 
+**Is ci-svc well?** `docker compose exec ci-svc /usr/local/bin/ci-svc health` says whether it serves. Whether PostgreSQL, Redis and the bucket answer is on its metrics port, inside the instance network: `GET http://ci-svc:9092/healthz` (the console's health dashboard reads it), or `ci-svc health -service redis` for one. ci-svc keeps serving while one is down and recovers when it is back. With Prometheus, scrape `ci-svc:9092/metrics` for the queue, waits, job durations and failures; the list and starter queries are in [observability.md](../api/observability.md).
+
 **Build hosts fill up** with pulled images. Each job's container, network and volume are removed when it ends, but images stay for the next job. Prune old ones now and then: `docker image prune -a --filter until=168h`.
 
 ### Look at a pipeline

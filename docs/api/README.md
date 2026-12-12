@@ -11,8 +11,9 @@ The reference for everything other lanes can see of the CI lane. Where these pag
 | [secrets.md](secrets.md) | Console, Dash | CI secrets: set, list, delete (values are write-only) |
 | [events.md](events.md) | Dash, anyone listening | `ci.v1.PipelineCreated`, `ci.v1.PipelineFinished`, `ci.v1.JobFinished` |
 | [config.md](config.md) | Deploy | Environment variables, ports, health checks, what the backup must contain |
+| [observability.md](observability.md) | Console, Deploy | `/healthz` with each dependency's state (FR-07, for the health dashboard) and the Prometheus metrics (NFR-32) on port 9092 |
 | [deploy.md](deploy.md) | Deploy | The deploy manual: Compose, git2ctl, Helm, build hosts, TLS on 9091, backup and restore, upgrades, checks, troubleshooting, open items |
 
 The contract itself: [`app/proto/ci/v1/`](../../app/proto/ci/v1/). Every service, RPC, message and field there has a comment. Go code generated from it is committed in [`app/gen/go/ci/v1/`](../../app/gen/go/ci/v1/).
 
-**Not available yet:** retrying a job (W4–W5), artifacts and caches (W6–W7), owner-scoped secrets, and reading `.git2-ci.yml` from git-svc (waits for codeplane's `CommitService`, assumption A-03).
+**Not available yet:** caches (WBS-10.6, optional), owner-scoped secrets, and metrics from the runner itself.

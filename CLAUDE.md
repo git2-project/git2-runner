@@ -43,6 +43,7 @@ app/                    Go module root, all code
   internal/ciyaml       .git2-ci.yml parser, validation and JSON schema (shared by both programs)
   internal/cisvc/...    ci-svc only: config, db, testdb, pipeline, runners, secrets, secretbox,
                         notify, ratelimit, outbox, inbox, relay, source, blob, artifacts,
+                        probe (dependency health), metrics (Prometheus, port 9092),
                         server, apierr, page, token
   internal/runner       the agent: loop, heartbeats, log shipping, secret masking
   internal/runner/docker  the Docker executor
@@ -78,7 +79,7 @@ Until the shared DB has the `ci_svc` schema (the git2 migration must be merged a
 
 | Task | Command (in `app/`) |
 |---|---|
-| Run ci-svc | `make run` (internal `:9090`, runner `:9091`) |
+| Run ci-svc | `make run` (internal `:9090`, runner `:9091`, metrics and `/healthz` `:9092`) |
 | Register a runner | `go run ./cmd/git2-runner register -url http://localhost:9091 -token <g2rt_…>` |
 | Run the runner | `make run-runner` |
 | All tests / with Docker | `make tests` / `make tests-docker` |

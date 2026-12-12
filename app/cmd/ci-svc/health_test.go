@@ -22,6 +22,12 @@ func healthServer(t *testing.T, status healthpb.HealthCheckResponse_ServingStatu
 	srv := grpc.NewServer()
 	h := health.NewServer()
 	h.SetServingStatus("", status)
+	// A dependency in the opposite state, to tell the two apart.
+	other := healthpb.HealthCheckResponse_SERVING
+	if status == healthpb.HealthCheckResponse_SERVING {
+		other = healthpb.HealthCheckResponse_NOT_SERVING
+	}
+	h.SetServingStatus("redis", other)
 	healthpb.RegisterHealthServer(srv, h)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
@@ -83,5 +89,32 @@ func TestHealthBadFlagExitsOne(t *testing.T) {
 	var stderr bytes.Buffer
 	if got := healthCommand([]string{"-nope"}, &stderr); got != 1 {
 		t.Errorf("exit %d, want 1", got)
+	}
+}
+
+// -service asks about one dependency: ci-svc reports each under its name.
+func TestHealthServiceFlag(t *testing.T) {
+	t.Parallel()
+	serving := healthServer(t, healthpb.HealthCheckResponse_SERVING)        // redis is down
+	notServing := healthServer(t, healthpb.HealthCheckResponse_NOT_SERVING) // redis is up
+	for _, tc := range []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"dependency down", []string{"-addr", serving, "-service", "redis"}, 1},
+		{"dependency up", []string{"-addr", notServing, "-service", "redis"}, 0},
+		{"unknown dependency", []string{"-addr", serving, "-service", "bucket"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr bytes.Buffer
+			if got := healthCommand(tc.args, &stderr); got != tc.want {
+				t.Errorf("exit %d, want %d (stderr %q)", got, tc.want, stderr.String())
+			}
+			if tc.want != 0 && !strings.Contains(stderr.String(), tc.args[3]) {
+				t.Errorf("stderr %q does not name the dependency", stderr.String())
+			}
+		})
 	}
 }

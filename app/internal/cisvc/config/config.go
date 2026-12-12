@@ -39,6 +39,7 @@ const (
 	EnvEventSinks       = "GIT2_CISVC_EVENT_SINKS"
 	EnvBucketURL        = "GIT2_CISVC_BUCKET_URL"
 	EnvArtifactMaxMB    = "GIT2_CISVC_ARTIFACT_MAX_MB"
+	EnvMetricsAddr      = "GIT2_CISVC_METRICS_ADDR"
 
 	// EnvGitSvcAddr has the same name as in git2's gateway, so one
 	// Compose value serves both.
@@ -47,8 +48,12 @@ const (
 
 // Defaults used when a variable is unset.
 const (
-	DefaultGRPCAddr         = ":9090"
-	DefaultRunnerAddr       = ":9091"
+	DefaultGRPCAddr   = ":9090"
+	DefaultRunnerAddr = ":9091"
+	// DefaultMetricsAddr serves /metrics and /healthz over plain HTTP.
+	// MetricsOff turns it off.
+	DefaultMetricsAddr      = ":9092"
+	MetricsOff              = "off"
 	DefaultPostgresMaxConns = 10
 	// DefaultSourceMaxMB caps the archive of a job's commit (GetJobSource).
 	DefaultSourceMaxMB = 256
@@ -75,6 +80,8 @@ type Config struct {
 	// GRPCAddr is the internal port; RunnerAddr the port for runners.
 	GRPCAddr   string
 	RunnerAddr string
+	// MetricsAddr serves /metrics and /healthz; empty when turned off.
+	MetricsAddr string
 	// RunnerTLSCert and RunnerTLSKey are PEM files for the runner port.
 	// Both empty means plaintext, for development or behind a TLS proxy.
 	RunnerTLSCert string
@@ -125,6 +132,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	cfg := Config{
 		GRPCAddr:         DefaultGRPCAddr,
 		RunnerAddr:       DefaultRunnerAddr,
+		MetricsAddr:      DefaultMetricsAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		SourceMaxBytes:   DefaultSourceMaxMB << 20,
 		ArtifactMaxBytes: DefaultArtifactMaxMB << 20,
@@ -174,6 +182,16 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		if _, _, err := net.SplitHostPort(*a.dst); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", a.name, err))
 		}
+	}
+	switch v := get(EnvMetricsAddr); v {
+	case "":
+	case MetricsOff:
+		cfg.MetricsAddr = ""
+	default:
+		if _, _, err := net.SplitHostPort(v); err != nil {
+			errs = append(errs, fmt.Errorf("%s: must be host:port or %q: %w", EnvMetricsAddr, MetricsOff, err))
+		}
+		cfg.MetricsAddr = v
 	}
 
 	cfg.RunnerTLSCert, cfg.RunnerTLSKey = get(EnvRunnerTLSCert), get(EnvRunnerTLSKey)

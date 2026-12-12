@@ -8,6 +8,7 @@ ci-svc is the CI service of git2. It turns a push into a pipeline of jobs, queue
 |---|---|---|---|---|
 | Internal | `:9090` | `ci.v1.PipelineService`, `ci.v1.RunnerAdminService`, `ci.v1.SecretService`, `events.v1.EventSink` | dash-api, admin-api, and codeplane's event relay (`EventSink`, [ADR 0010](../decisions/0010-events-delivered-by-eventsink-push.md)). Reachable only inside the instance network | None. Like git-svc, ci-svc trusts its callers: **check the user's permissions before you call** |
 | Runner | `:9091` | `ci.v1.RunnerService` | `git2-runner` on build hosts | A runner token in `authorization: Bearer <token>`. TLS in production |
+| Metrics | `:9092` | HTTP: `GET /healthz` (each dependency's state), `GET /metrics` (Prometheus) | admin-api's health dashboard, Prometheus ([observability.md](observability.md)). Instance network only | None |
 
 Both ports serve the standard gRPC health service (`grpc.health.v1.Health`). With `GIT2_CISVC_DEV=true`, the internal port also serves gRPC reflection, which `grpcurl` needs.
 

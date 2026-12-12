@@ -16,10 +16,10 @@ Every section ends with what is **done** in git2-deploy, what is **open**, and t
 | Where | the git2 instance, next to the other services; 1 or more replicas | build hosts: **separate VMs**, never the git2 instance |
 | Image | `ghcr.io/git2-project/ci-svc` | `ghcr.io/git2-project/git2-runner` (or the static binary) |
 | Runs as | uid 65532, read-only root, no capabilities | uid 65532 in the image; a `git2-runner` user with the `docker` group as a binary |
-| Ports | **9090** internal gRPC; **9091** runner gRPC | none: it dials out to 9091 |
+| Ports | **9090** internal gRPC; **9091** runner gRPC; **9092** metrics and `/healthz` (HTTP) | none: it dials out to 9091 |
 | State | none on disk. Everything is in PostgreSQL (`ci_svc`) and the bucket (`ci/`) | only its token, in `/etc/git2-runner/config.json` (0600) |
 | Needs | PostgreSQL, the secrets key, git-svc `v0.4.0`+; Redis (needed for 2+ replicas); a bucket (for artifacts) | Docker Engine, outbound access to 9091 and to image registries |
-| Health | `ci-svc health` (exit 0 = serving) or the gRPC health service on 9090 | its log; `Runner.status` in the console |
+| Health | `ci-svc health` (exit 0 = serving) or the gRPC health service on 9090; each dependency on `:9092/healthz` | its log; `Runner.status` in the console |
 
 ```
                           instance network (Compose / cluster)
@@ -44,8 +44,9 @@ Every section ends with what is **done** in git2-deploy, what is **open**, and t
 | ci-svc | PostgreSQL, Redis, bucket | 5432, 6379, 443 | state, signals, artifacts |
 | ci-svc (relay) | dash-api | its gRPC port | `ci.v1.PipelineFinished` and job events (once Dash serves `EventSink`) |
 | build hosts | ci-svc | 9091 | the runner protocol; **the only port a build host needs** |
+| admin-api, Prometheus | ci-svc | 9092 | `/healthz` for the health dashboard (FR-69), `/metrics` (NFR-32) |
 | build hosts | image registries | 443 | pulling job images |
-| anyone else | ci-svc | — | nothing. 9090 is never published and never behind the gateway; browsers never call ci-svc |
+| anyone else | ci-svc | — | nothing. 9090 and 9092 are never published and never behind the gateway; browsers never call ci-svc |
 
 ---
 
@@ -82,11 +83,11 @@ The full reference is [config.md](config.md). These are the values to use per en
 | `GIT_SVC_GRPC_ADDR` | `git-svc:9090` | `<git-svc service>:9090` | empty: pushes start nothing (ci-svc warns) |
 | `GIT2_CISVC_EVENT_SINKS` | empty for now | empty for now | later `dash-api:<port>=ci.v1.PipelineFinished\|ci.v1.JobFinished`, once Dash serves `EventSink` |
 | `GIT2_CISVC_BUCKET_URL` | `file:///var/lib/git2/bucket` | `s3://<bucket>?region=…&endpoint=…&use_path_style=true` | empty: no artifacts. With `file://`, ci-svc creates the directory and keeps temporary files inside it |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | only with `s3://` | Secret | scope them with a bucket policy to `ci/*` only |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | only with `s3://` | Secret | scope them with a bucket policy to `ci/*` only: get, put and delete objects. ci-svc never lists the bucket, so no `s3:ListBucket` |
 | `GIT2_CISVC_ARTIFACT_MAX_MB` | unset (10) | value | largest artifact of one job; Dash downloads at most 10 MiB |
 | `GIT2_CISVC_SOURCE_MAX_MB` | unset (256) | value | largest commit a job gets |
 | `GIT2_CISVC_RUNNER_TLS_CERT`, `_KEY` | with `compose.tls.yaml` (section 7) | Secret mounted as files | or terminate TLS in front of 9091 |
-| `GIT2_CISVC_GRPC_ADDR`, `GIT2_CISVC_RUNNER_ADDR` | unset (`:9090`, `:9091`) | unset | |
+| `GIT2_CISVC_GRPC_ADDR`, `GIT2_CISVC_RUNNER_ADDR`, `GIT2_CISVC_METRICS_ADDR` | unset (`:9090`, `:9091`, `:9092`) | unset | |
 | `GIT2_CISVC_LOG_LEVEL` | unset (`info`) | value | |
 | `GIT2_CISVC_DEV`, `GIT2_CISVC_DEV_CONFIG_DIR` | **never** | **never** | development only (reflection, local files) |
 
@@ -133,7 +134,7 @@ ci-svc:
     postgres: {condition: service_healthy}
     redis: {condition: service_healthy}
     migrate: {condition: service_completed_successfully}
-  expose: ["9090"]
+  expose: ["9090", "9092"]   # 9092: /metrics and /healthz, instance network only
   ports:
     - "${GIT2_RUNNER_BIND:-127.0.0.1}:${GIT2_RUNNER_PORT:-9091}:9091"
   healthcheck:
@@ -213,9 +214,9 @@ ciSvc:
 |---|---|
 | Deployment | `securityContext: {runAsNonRoot: true, runAsUser: 65532, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}`; `terminationGracePeriodSeconds: 30`. No measured sizes yet: ci-svc streams job files and artifacts piece by piece, so its memory stays flat; set requests and limits from `kubectl top` after a trial run |
 | Probes | `readinessProbe` and `livenessProbe`: `grpc: {port: 9090}` (or `exec: [/usr/local/bin/ci-svc, health]`) |
-| Service `ci-svc` | ClusterIP, port 9090. Never an Ingress |
+| Service `ci-svc` | ClusterIP, ports 9090 (`grpc`) and 9092 (`metrics`). Never an Ingress. A `ServiceMonitor` on `metrics`, or `prometheus.io/scrape` annotations |
 | Service `ci-svc-runner` | port 9091 for build hosts, with TLS (section 7) |
-| NetworkPolicy | ingress to 9090 only from dash-api, admin-api, git-svc; 9091 from the build hosts' addresses |
+| NetworkPolicy | ingress to 9090 only from dash-api, admin-api, git-svc; 9092 from admin-api and Prometheus; 9091 from the build hosts' addresses |
 | git-svc | `GIT2_GITSVC_EVENT_SINKS=<ci-svc service>:9090=git.v1.RepositoryPushed` |
 | Migrations | the chart's migrate Job runs before ci-svc (ci-svc refuses to start otherwise) |
 
@@ -347,12 +348,14 @@ A ci-svc that needs a migration that isn't there refuses to start and says which
   - `ci-svc health`, or the gRPC health service on 9090 (and 9091), service `""`;
   - `SERVING` while ci-svc serves, `NOT_SERVING` while it shuts down;
   - a Redis outage never makes ci-svc unready.
+- **Dependencies and metrics:** `GET http://ci-svc:9092/healthz` says whether PostgreSQL, Redis and the bucket answer (200 or 503, JSON), for the console's health dashboard; `ci-svc health -service redis` checks one by hand. `GET /metrics` on the same port is for Prometheus: queue, waits, job durations, failures by reason, runners, events, requests. The list and starter queries are in [observability.md](observability.md).
 - **Logs:** JSON on stdout. Startup lines to look for:
   - `database ready` (with `secrets_key_id`);
   - `reading .git2-ci.yml from git-svc`;
   - `artifacts kept in the bucket`, or the warning that artifacts are off;
   - `event relay started` or `event relay off`;
-  - `serving gRPC` (with both ports and `runner_tls`).
+  - `serving gRPC` (with both ports and `runner_tls`), and `serving /metrics and /healthz`;
+  - `dependency is down` / `dependency is up again`, with the dependency's name.
 - **Console** (git2#36, git2#54): runner status, each runner's Docker host health, running jobs with CPU and memory, and an overview. Through admin-api; see [runners.md → Monitoring](runners.md#monitoring-for-the-console).
 - **Read-only SQL** while Dash's pages are missing:
   ```sql
@@ -418,7 +421,7 @@ The script we used, with its results, can be shared on request. It drives a kept
 
 ## 14. Security checklist for the guide
 
-- [ ] 9090 is never published and never routed by the gateway.
+- [ ] 9090 and 9092 are never published and never routed by the gateway.
 - [ ] 9091 is TLS, or on loopback or a private network only.
 - [ ] Runners run on separate VMs; the `docker` group there is root-equivalent.
 - [ ] `GIT2_CI_SECRETS_KEY` lives only in `.env`/`git2.yaml` (0600) and the encrypted snapshot, never in logs or images.
@@ -432,15 +435,18 @@ The script we used, with its results, can be shared on request. It drives a kept
 
 | Item | Issue |
 |---|---|
-| Health check → `ci-svc health`; drop `grpc_health_probe` | git2-deploy#35, item 1 |
-| Pull `ghcr.io/git2-project/ci-svc` instead of building; git2ctl from images after `v0.5.0` | #35, item 2 |
-| TLS on 9091 in `compose.tls.yaml`; smoke test checks it | #35, item 3 |
-| `--with-ci` on by default | #35, item 4 |
+| Health check → `ci-svc health`; drop `grpc_health_probe` | git2-deploy#35 item 1, done in #37 |
+| Pull `ghcr.io/git2-project/ci-svc` instead of building; pin `:0.5.0` | #35 item 2, done in #37 (pins `:sha-95e6ae8`) |
+| TLS on 9091 in `compose.tls.yaml`; smoke test checks it | #35 item 3, done in #37 |
+| `--with-ci` on by default | #35 item 4, done in #37 |
+| `CI_SVC_GRPC_ADDR=ci-svc:9090` on the `git2` service with `--profile ci`, for Dash's pipeline pages (git2#83) | asked on git2-deploy#37 |
+| Expose 9092 on the Compose network; scrape it if the stack has Prometheus; Helm `metrics` port | this page, section 11; [observability.md](observability.md) |
 | Helm: ci-svc Deployment, two Services, probes, Secret, NetworkPolicy | #35 item 5, #33 |
-| Bucket for ci-svc (volume with uid 65532, or the backup bucket); S3 policy for `ci/*` | #35, item 6 |
-| Print the `registration-token` command after `install --with-ci` | this page, section 5 |
-| Warn about the push backlog when CI is turned on later | this page, section 5 |
-| Review migration 013 | git2#80 |
+| Bucket for ci-svc (volume with uid 65532, or the backup bucket); S3 policy for `ci/*` | #35 item 6, volume done in #37 |
+| Print the `registration-token` command after `install --with-ci` | section 5, done in #37 |
+| Warn about the push backlog when CI is turned on later | section 5, done in #37 |
+| Review migration 013 | git2#80, approved |
+| S3 lifecycle rule: delete `ci/artifacts/` objects older than 365 days | 8 Dec note |
 | CI part of the restore test (M4) | runner #22, with you |
 
 ## Canonical references
