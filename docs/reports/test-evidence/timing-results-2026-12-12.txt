@@ -42,3 +42,4 @@
 --- PASS: TestLiveLogLatency (32.74s)
 PASS
 ok  	github.com/git2-project/git2-runner/app/internal/timing	92.086s
+NFR-14 through the gateway and dash-api (SSE) over 29 lines: p50 453 ms, p95 508 ms, max 514 ms (limit 2000 ms)

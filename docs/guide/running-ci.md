@@ -125,7 +125,7 @@ Never change these tables by hand; ci-svc owns them.
 CI's state is the `ci_svc` schema in PostgreSQL and the key, both in git2's nightly snapshot, plus the artifacts under `ci/` in the instance bucket, which a restore keeps using. Build hosts hold nothing worth keeping.
 
 After a restore:
-- Jobs that were running at backup time fail as **runner lost** within about a minute, and their pipelines finish. Retry them. Pending jobs simply run.
+- Jobs that were running at backup time fail as **runner lost** within about a minute, and their pipelines finish. Retry them. Pending jobs simply run. A job that was pending at backup time runs **again**, even if it already ran after the backup on the old server: check jobs that deploy.
 - Runners registered before the backup reconnect by themselves. Runners registered after it are unknown to the restored database: they stop with "unauthenticated", and you register them again.
 - Pushes made after the backup are not in the restored repositories either, so their pipelines are gone too. Push again.
 - An artifact whose bytes are missing from the bucket shows as not found; nothing else breaks.

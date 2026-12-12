@@ -139,7 +139,7 @@ What the backup must contain for CI:
 
 What happens after a restore:
 
-- Jobs that were **running** at backup time fail as `RUNNER_LOST` within about a minute, and their pipelines finish. Pending jobs simply run.
+- Jobs that were **running** at backup time fail as `RUNNER_LOST` within about a minute, and their pipelines finish. Pending jobs simply run. A job that was pending at backup time runs **again** even if it ran on the old server after the backup, because the database does not know it did: watch out for jobs that deploy.
 - Runners registered before the backup reconnect by themselves. Runners registered after it get `UNAUTHENTICATED` and must be registered again.
 - Redis starts empty; nothing is lost.
 - An artifact whose row is in the database but whose bytes are not in the bucket (written after the bucket was copied) answers `NOT_FOUND`; nothing breaks. Expired artifacts are deleted hourly, bytes first, then the row.

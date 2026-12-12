@@ -1,0 +1,48 @@
+== setup: the old server
+PASS old ci-svc serving
+PASS runner A registered
+PASS runner A running
+PASS P1 (secret, artifact) succeeded on the old server
+PASS P2 running on runner A
+PASS P3 pending while runner A is busy
+== snapshot: pg_dump of the whole database, as backup-svc makes it
+PASS dump written (23910 bytes)
+== after the snapshot, the old server goes on
+PASS P2 finished on the old server
+PASS P3 ran on the old server
+PASS runner C registered after the snapshot
+== the old server is lost
+     runner A keeps running and retries; the bucket volume survives, as an S3 bucket would
+== restore onto a new server: empty database, new Redis, the same key and bucket
+PASS pg_restore of the dump
+PASS ci-svc refuses to start with another secrets key
+     {"time":"2026-12-12T19:48:19.177940113Z","level":"ERROR","msg":"ci-svc failed","err":"GIT2_CI_SECRETS_KEY is not the key the stored CI secrets were encrypted with (configured k1:daf6d4f7398a, stored k
+PASS ci-svc starts with the restored key
+== checks after the restore (TC-CI-28)
+PASS P1 is still a success
+PASS P1's log is readable and shows the secret masked
+PASS P1's log never shows the secret
+PASS the secret's name is listed after the restore
+PASS P1's artifact downloads from the surviving bucket
+PASS P2, running at the snapshot, fails as runner_lost
+     P2 failure reason: JOB_FAILURE_REASON_RUNNER_LOST, 31 s after ci-svc started
+PASS P2's reason is runner_lost
+PASS P3, pending at the snapshot, runs again on runner A
+PASS runner A reconnected by itself and is online
+PASS runner C, registered after the snapshot, is told to register again
+PASS runner C stopped by itself
+     runner C: {"time":"2026-12-12T22:48:56.9946351+03:00","level":"ERROR","msg":"git2-runner failed","err":"ci-svc rejected the runner token; register the runner again"}
+== faults on the new server
+PASS F1: job running
+PASS F1: Redis stopped mid-job, the pipeline still succeeds
+PASS F1: with Redis still down, a new pipeline runs
+PASS F2: job running
+PASS F2: ci-svc restarted mid-job, the job finishes
+PASS F3: job running
+PASS F3: runner A killed
+PASS F3: runner killed mid-job, the job fails as runner_lost
+     F3: JOB_FAILURE_REASON_RUNNER_LOST after 69 s
+PASS F3: the job's container is left behind while the runner is down
+PASS F3: the restarted runner removes the leftovers
+PASS F3: the restarted runner runs the next job
+== done: 35 passed, 0 failed
