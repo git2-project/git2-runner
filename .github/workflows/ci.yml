@@ -78,6 +78,24 @@ jobs:
   docker-tests:
     name: tests with Docker
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: git2
+          POSTGRES_PASSWORD: git2
+          POSTGRES_DB: git2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U git2"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      # For the artifact test on an S3-compatible server, which also needs
+      # the database.
+      TEST_POSTGRES_DSN: postgres://git2:git2@localhost:5432/git2_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -86,6 +104,8 @@ jobs:
           cache-dependency-path: app/go.sum
       - name: the Docker executor against the runner's Docker daemon
         run: go test -count=1 -tags integration ./internal/runner/...
+      - name: artifacts on an S3-compatible server (SeaweedFS in Docker)
+        run: go test -count=1 -tags integration -run TestArtifactsOnAnS3Bucket ./internal/cisvc/artifacts/
 
   images:
     name: images (amd64, arm64)
