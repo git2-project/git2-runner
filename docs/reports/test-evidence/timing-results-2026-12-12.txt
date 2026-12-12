@@ -1,0 +1,44 @@
+=== RUN   TestJobStartLatency
+    timing_test.go:153: pipeline  1: queued to started 4ms, to its output stored 518ms
+    timing_test.go:153: pipeline  2: queued to started 5ms, to its output stored 508ms
+    timing_test.go:153: pipeline  3: queued to started 6ms, to its output stored 509ms
+    timing_test.go:153: pipeline  4: queued to started 5ms, to its output stored 509ms
+    timing_test.go:153: pipeline  5: queued to started 6ms, to its output stored 510ms
+    timing_test.go:153: pipeline  6: queued to started 6ms, to its output stored 509ms
+    timing_test.go:153: pipeline  7: queued to started 9ms, to its output stored 512ms
+    timing_test.go:153: pipeline  8: queued to started 3ms, to its output stored 508ms
+    timing_test.go:153: pipeline  9: queued to started 3ms, to its output stored 507ms
+    timing_test.go:153: pipeline 10: queued to started 5ms, to its output stored 509ms
+    timing_test.go:153: pipeline 11: queued to started 2ms, to its output stored 506ms
+    timing_test.go:153: pipeline 12: queued to started 9ms, to its output stored 513ms
+    timing_test.go:153: pipeline 13: queued to started 2ms, to its output stored 505ms
+    timing_test.go:153: pipeline 14: queued to started 2ms, to its output stored 506ms
+    timing_test.go:153: pipeline 15: queued to started 3ms, to its output stored 507ms
+    timing_test.go:153: pipeline 16: queued to started 4ms, to its output stored 506ms
+    timing_test.go:153: pipeline 17: queued to started 3ms, to its output stored 506ms
+    timing_test.go:153: pipeline 18: queued to started 3ms, to its output stored 506ms
+    timing_test.go:153: pipeline 19: queued to started 2ms, to its output stored 506ms
+    timing_test.go:153: pipeline 20: queued to started 3ms, to its output stored 506ms
+    timing_test.go:156: NFR-13 over 20 jobs, queued to started (leased): p50 3ms, p95 9ms, max 9ms (limit 5s)
+    timing_test.go:159: queued to the job's first output stored (container start and log flush included): p50 507ms, p95 513ms, max 518ms
+    timing_test.go:162: git2_ci_job_queue_wait_seconds from http://git2-timing-cisvc:9092/metrics:
+        git2_ci_job_queue_wait_seconds_bucket{le="1"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="2"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="5"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="10"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="30"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="60"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="120"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="300"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="600"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="1800"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="3600"} 41
+        git2_ci_job_queue_wait_seconds_bucket{le="+Inf"} 41
+        git2_ci_job_queue_wait_seconds_sum 0.274127
+        git2_ci_job_queue_wait_seconds_count 41
+--- PASS: TestJobStartLatency (59.34s)
+=== RUN   TestLiveLogLatency
+    timing_test.go:232: NFR-14 (to a StreamJobLog follower) over 30 lines: p50 222ms, p95 239ms, max 241ms (limit 2s)
+--- PASS: TestLiveLogLatency (32.74s)
+PASS
+ok  	github.com/git2-project/git2-runner/app/internal/timing	92.086s
