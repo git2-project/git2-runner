@@ -32,8 +32,8 @@ The same as git-svc's `git.v1` (codeplane ADR 0008), so all git2 APIs look alike
 | `ALREADY_EXISTS` | An idempotency key was reused for different data | A bug in the caller |
 | `FAILED_PRECONDITION` | The thing is in a state that forbids the call (a finished job) | Do not retry |
 | `RESOURCE_EXHAUSTED` | Rate limit (runner registration) | Wait a minute |
-| `UNAVAILABLE` | ci-svc or something it needs (database, git-svc) is down | Retry with backoff |
-| `UNAUTHENTICATED` | Runner port only: missing, unknown or deleted runner token | The runner must register again |
+| `UNAVAILABLE` | ci-svc or something it needs (database, git-svc, bucket) is down or cannot be reached. A database that ci-svc cannot reach is always this, with the message `the database is unavailable; try again` | Retry with backoff |
+| `UNAUTHENTICATED` | Runner port only: missing, unknown or deleted runner token. Never a database fault (that is `UNAVAILABLE` or `INTERNAL`), so a runner never throws its token away because the database is down | The runner must register again |
 | `INTERNAL` | A bug or fault in ci-svc. The message is always just `internal error`; details are in ci-svc's log | Retry later; report it |
 
 ## Calling it

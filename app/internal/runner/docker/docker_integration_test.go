@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -249,5 +251,96 @@ func TestRemoveLeftovers(t *testing.T) {
 	// Without a runner ID nothing can be told apart, so nothing is removed.
 	if _, err := newExecutorFor(t, "").RemoveLeftovers(ctx); err == nil {
 		t.Fatal("RemoveLeftovers without a runner ID did not refuse")
+	}
+}
+
+// TestJobContainerIsUnprivilegedAndLimited inspects a running job's
+// container (NFR-07, TC-CI-12): not privileged, no added capabilities,
+// no-new-privileges, its own network, no bind mounts, and the runner's
+// memory, CPU and process limits. The script reads the same limits from
+// the container's cgroup, so the kernel applies them, not only the API.
+// The limits differ from the defaults, so the test proves they come from
+// the runner's config.
+func TestJobContainerIsUnprivilegedAndLimited(t *testing.T) {
+	limits := runner.DockerLimits{MemoryMB: 256, CPUs: 0.5, PidsLimit: 128}
+	e, err := New(t.Context(), uuid.NewString(), limits, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Skipf("no Docker daemon: %v", err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+
+	jobID := uuid.NewString()
+	name := "git2-job-" + jobID
+	var out buffer
+	done := make(chan runner.Result, 1)
+	go func() {
+		done <- e.Run(t.Context(), runner.Spec{JobID: jobID, Image: image, Script: runner.BuildScript([]string{
+			`echo "memory.max=$(cat /sys/fs/cgroup/memory.max)"`,
+			`echo "cpu.max=$(cat /sys/fs/cgroup/cpu.max)"`,
+			`echo "pids.max=$(cat /sys/fs/cgroup/pids.max)"`,
+			`grep CapEff /proc/self/status`,
+			`sleep 3`,
+		})}, &out)
+	}()
+
+	ctx := t.Context()
+	var c container.InspectResponse
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		got, err := e.cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
+		if err == nil && got.Container.State != nil && got.Container.State.Running {
+			c = got.Container
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the job container never ran: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	hc := c.HostConfig
+	if hc.Privileged {
+		t.Error("the job container is privileged")
+	}
+	if len(hc.CapAdd) != 0 {
+		t.Errorf("capabilities added: %v", hc.CapAdd)
+	}
+	if !slices.Contains(hc.SecurityOpt, "no-new-privileges") {
+		t.Errorf("SecurityOpt = %v, want no-new-privileges", hc.SecurityOpt)
+	}
+	if string(hc.NetworkMode) != name {
+		t.Errorf("NetworkMode = %q, want the job's own network %q", hc.NetworkMode, name)
+	}
+	if hc.Memory != 256<<20 || hc.NanoCPUs != 5e8 || hc.PidsLimit == nil || *hc.PidsLimit != 128 {
+		t.Errorf("limits: Memory=%d NanoCPUs=%d PidsLimit=%v, want %d, %d, 128", hc.Memory, hc.NanoCPUs, hc.PidsLimit, 256<<20, int64(5e8))
+	}
+	for _, m := range c.Mounts {
+		if m.Type != mount.TypeVolume || m.Name != name {
+			t.Errorf("mount %+v: want only the job's own volume", m)
+		}
+	}
+
+	if res := <-done; res.ExitCode != 0 {
+		t.Fatalf("result = %+v\n%s", res, out.String())
+	}
+	log := out.String()
+	for _, want := range []string{"memory.max=268435456", "cpu.max=50000 100000", "pids.max=128"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log lacks %q:\n%s", want, log)
+		}
+	}
+	// The effective capabilities lack CAP_NET_ADMIN (12) and CAP_SYS_ADMIN
+	// (21), which a privileged container has.
+	_, capHex, found := strings.Cut(log, "CapEff:")
+	capHex, _, _ = strings.Cut(strings.TrimSpace(capHex), "\n")
+	caps, err := strconv.ParseUint(strings.TrimSpace(capHex), 16, 64)
+	if !found || err != nil {
+		t.Fatalf("no CapEff in the log (%v):\n%s", err, log)
+	}
+	if caps&(1<<12|1<<21) != 0 {
+		t.Errorf("CapEff = %x: the job has CAP_NET_ADMIN or CAP_SYS_ADMIN", caps)
+	}
+	if _, err := e.cli.ContainerInspect(ctx, name, client.ContainerInspectOptions{}); err == nil {
+		t.Error("container left behind")
 	}
 }
