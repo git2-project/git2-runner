@@ -15,15 +15,22 @@ import (
 
 	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/apierr"
+	"github.com/git2-project/git2-runner/app/internal/cisvc/db"
 	"github.com/git2-project/git2-runner/app/internal/cisvc/runners"
 )
 
 // errInternal is the only message clients see for unexpected failures.
 var errInternal = status.Error(codes.Internal, "internal error")
 
+// errDatabaseUnavailable is what clients see while PostgreSQL cannot be
+// reached: retry. For a runner it is never UNAUTHENTICATED, which would make
+// it throw its token away.
+var errDatabaseUnavailable = status.Error(codes.Unavailable, "the database is unavailable; try again")
+
 // toStatus turns a domain error into a gRPC status error. An *apierr.Error
 // carries a client-safe message; any other error can contain SQL or paths,
-// so it is logged here and the client sees a generic INTERNAL error.
+// so it is logged here and the client sees UNAVAILABLE when PostgreSQL
+// cannot be reached, and a generic INTERNAL error otherwise.
 func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 	var e *apierr.Error
 	switch {
@@ -36,6 +43,9 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 	}
 	method, _ := grpc.Method(ctx)
 	log.ErrorContext(ctx, "request failed", slog.String("method", method), slog.String("err", err.Error()))
+	if db.IsUnavailable(err) {
+		return errDatabaseUnavailable
+	}
 	return errInternal
 }
 
@@ -157,8 +167,8 @@ type runnerKey struct{}
 
 // authRunner authenticates every RunnerService call except RegisterRunner
 // by the bearer token in the "authorization" metadata, and puts the
-// runner into the context. A database fault is INTERNAL, never
-// UNAUTHENTICATED: a runner throws its token away on UNAUTHENTICATED.
+// runner into the context. A database fault is UNAVAILABLE (or INTERNAL),
+// never UNAUTHENTICATED: a runner throws its token away on UNAUTHENTICATED.
 func authRunner(rs *runners.Service, log *slog.Logger) grpc.UnaryServerInterceptor {
 	prefix := "/" + civ1.RunnerService_ServiceDesc.ServiceName + "/"
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
