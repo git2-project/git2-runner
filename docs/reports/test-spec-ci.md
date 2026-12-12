@@ -5,7 +5,7 @@ The CI lane's section of the Software Test Report (WBS-18.7, due 21 Dec 2026, gi
 - **Author:** Osman Yahya Akıncı, the Pipelines owner.
 - **Editor:** Ceyda Akın.
 - **What it covers:** the tests of ci-svc and git2-runner as of 12 Dec 2026: `main` at release `v0.5.0` plus #67 and #69 (health and metrics), and the tests that #73 planned (#74–#78).
-- **Updated 12 Dec** with those tests. The final update is due Fri 18 Dec, when the sections are merged: the restore test and the browser part of NFR-14.
+- **Updated 12 Dec** with those tests and the restore drill (#22). The final update is due Fri 18 Dec, when the sections are merged.
 
 Headings are numbered from 1 here; the editor renumbers them into the report.
 
@@ -103,14 +103,14 @@ Each row is one test case. The tests are Go test functions in `app/`, or E2E che
 | TC-CI-18 | FR-66, NFR-03 | A registration token works once and a reused one fails; runner tokens are stored as hashes | Integration, Unit | `TestRunnerAuthAndAdmin`, `TestToken` | Pass |
 | TC-CI-19 | FR-66 | An expired registration token fails, creates no runner and stays unused | Integration | `TestExpiredRegistrationToken` (#75) | Pass |
 | TC-CI-20 | FR-67 | Runners are listed by status; a paused runner gets no job while one waits; a deleted runner's token stops working at once | Integration, E2E | `TestRunnerAuthAndAdmin`, `TestMonitoring`, S10, S11 | Pass |
-| TC-CI-21 | NFR-22 | A database fault during a runner's call answers `UNAVAILABLE`, never `UNAUTHENTICATED`, so the runner keeps its token; an admin call too | Unit | `TestDatabaseFaultIsNeverUnauthenticated`, `TestIsUnavailable` (#76) | Pass, after a fix (4.4) |
+| TC-CI-21 | NFR-22 | A database fault during a runner's call answers `UNAVAILABLE`, never `UNAUTHENTICATED`, so the runner keeps its token; an admin call too | Unit | `TestDatabaseFaultIsNeverUnauthenticated`, `TestIsUnavailable` (#76) | Pass, after a fix (4.5) |
 | TC-CI-22 | NFR-26 | Artifacts work with a directory bucket (`file://`) | Unit, Integration, E2E | `TestOpenUsesTheCIPrefix`, `TestFileURLsWriteTheirTemporaryFilesInTheBucket`, artifact tests, S1 | Pass |
 | TC-CI-23 | NFR-26 | Artifacts work with an S3-compatible bucket, with a key limited to `<prefix>ci/*` and no `s3:ListBucket`: health check, store, list, download, expire | Integration (Docker) | `TestArtifactsOnAnS3Bucket` on SeaweedFS (#77). MinIO no longer publishes images; NFR-26 names SeaweedFS | Pass |
 | TC-CI-24 | FR-07 | The health report lists PostgreSQL, Redis and the bucket. Stopping Redis shows it `down` (HTTP 503), while ci-svc keeps serving | Unit, manual | `TestReportFollowsTheChecks`, `TestCheckWritesTheMarkerOnce`, `TestHealthServiceFlag`; by hand on 8 Dec (Redis stopped → 503 within 10 s) | Pass (#69) |
 | TC-CI-25 | NFR-32 | `/metrics` exports the queue, job durations, failures by reason, runners and requests; the database numbers are correct | Unit, Integration | `TestExportsTheStats`, `TestStats`, `TestInterceptorsCountRequests` | Pass (#69). Traces: #70, not built |
 | TC-CI-26 | NFR-13 | A job queued on an idle runner starts within 5 s | E2E (timed) | `TestJobStartLatency` (build tag `timing`), 20 jobs: queued to leased at most 9 ms; to the job's first output stored, container start included, at most 518 ms (4.3) | Pass |
 | TC-CI-27 | NFR-14 | A log line reaches ci-svc's log stream within 2 s; with Dash, it reaches the browser within 2 s | E2E (timed) | `TestLiveLogLatency` (build tag `timing`): every line reached a `StreamJobLog` follower within 241 ms (4.3). The browser part, through Dash's live log (git2#83), with Bilge (#78) | Pass to ci-svc; browser **Planned** |
-| TC-CI-28 | R-09, M4 | A restore onto a new server: ci-svc starts with the restored secrets key; pipelines, logs and secrets are readable; runners work again | System | git2-runner#22, with the Platform lane's restore test | **Planned (18 Dec)** |
+| TC-CI-28 | R-09, M4 | A restore onto a new server: ci-svc starts with the restored secrets key and refuses another; pipelines, logs, secrets and artifacts are readable; a job running at the snapshot fails as `runner_lost`; a pending one runs; runners registered before reconnect, later ones must register again. With faults on the restored server | System | Restore and fault drill, [`test-evidence/restore-drill.sh`](test-evidence/restore-drill.sh), 35 checks (4.4). The same checks again with `git2ctl restore` when it exists (git2-deploy FR-75) | Pass (drill, 12 Dec) |
 
 ## 4. Results (as of 12 Dec)
 
@@ -157,7 +157,23 @@ One idle runner, ci-svc with Redis, images pulled beforehand. The setup, the raw
 | TC-CI-26, NFR-13 | queued to the job's first output stored (container start and the runner's 500 ms log flush included) | 20 jobs | 507 ms | 513 ms | 518 ms | 5 s |
 | TC-CI-27, NFR-14 | printed in the job to received by a `StreamJobLog` follower | 30 lines | 222 ms | 239 ms | 241 ms | 2 s |
 
-### 4.4 Defects found by testing and fixed
+### 4.4 Restore and fault drill (12 Dec): 35 of 35 checks passed
+
+`git2ctl restore` does not exist yet, so the drill restores the way a snapshot is made (git2-deploy `snapshot-format.md`). The script and full output are [`test-evidence/restore-drill.sh`](test-evidence/restore-drill.sh) and [`test-evidence/restore-drill-results-2026-12-12.txt`](test-evidence/restore-drill-results-2026-12-12.txt).
+- **What is restored:** the whole database as `pg_dump --format=custom`, and the same `GIT2_CI_SECRETS_KEY`.
+- **What is not:** the bucket stays, as an S3 bucket outlives a server.
+- **Where it runs:** onto a new PostgreSQL with a new Redis.
+
+| Step | Checked | Result |
+|---|---|---|
+| Old server | P1 succeeded with a masked secret and an artifact. P2 was running and P3 was pending when the snapshot was taken. After the snapshot, both finished there, and runner C registered | 9/9 |
+| Restore | `pg_restore` worked; ci-svc refused to start with another key, naming both key IDs; it started with the restored key | 3/3 |
+| After the restore | P1 still a success; its log readable, with the secret `[MASKED]` and never in clear; the secret's name listed; the artifact downloads. P2 failed as `runner_lost` **31 s** after ci-svc started. P3 ran **again**. Runner A reconnected by itself; runner C was told to register again and stopped | 11/11 |
+| Faults on the restored server | Redis stopped mid-job: the job finished, and a new pipeline ran without Redis. ci-svc restarted mid-job: the job finished. Runner killed mid-job: `runner_lost` after **69 s**, its container left behind until the restarted runner removed it, then the next job ran | 12/12 |
+
+**One thing the drill made clear:** a job pending at backup time runs again, even if it already ran on the old server after the backup. The restore docs now say so (`config.md`, `deploy.md`, `running-ci.md`).
+
+### 4.5 Defects found by testing and fixed
 
 | Found by | Defect | Fixed in |
 |---|---|---|
@@ -177,7 +193,7 @@ Open defects from these tests: none.
 Tracked in #73:
 
 1. **TC-CI-27, the browser part**, NFR-14: a log line through dash-api to Dash's live log page (git2#83), with Bilge. #78.
-2. **TC-CI-28**, the M4 restore test, and a fault test on a separate build VM. #22.
+2. **TC-CI-28 with `git2ctl restore`**, once git2-deploy has it (FR-75): the drill's checks after the Platform lane's restore. #22.
 3. Rerun the E2E script on the release used for the demo, and update section 4.
 
 ## 6. How to rerun
@@ -190,5 +206,7 @@ go test -tags integration ./...                 # plus the Docker tests (a Docke
 go test -race ./...
 go test -tags timing ./internal/timing/ -v       # timed runs, against a live ci-svc (test-evidence/timing.md)
 ```
+
+The restore and fault drill: `BIN=<dir> WORK=<empty dir> docs/reports/test-evidence/restore-drill.sh` (its header lists what `BIN` holds).
 
 The E2E script runs against a Compose stack started with git2-deploy's `compose_smoke.sh --with-git-svc --with-ci --keep`. It needs Docker, `git` and a `git2-runner` binary; `psql` and `grpcurl` run in containers. It was written for Git Bash on Windows (`cygpath`, `git2-runner.exe`); on Linux, drop `cygpath` and use the Linux binary.

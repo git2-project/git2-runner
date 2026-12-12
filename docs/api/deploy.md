@@ -311,7 +311,7 @@ docker run -d --name git2-runner --restart unless-stopped \
 6. Runners: nothing to do.
 
 **After a restore:**
-- Jobs that were running at backup time fail as `runner_lost` within about a minute. Pending jobs run.
+- Jobs that were running at backup time fail as `runner_lost` within about a minute. Pending jobs run. A job that was pending at backup time runs **again** even if it ran on the old server after the backup, because the database does not know it did: watch out for jobs that deploy.
 - Runners registered before the backup reconnect by themselves. Later ones get `UNAUTHENTICATED` and are registered again.
 - Redis starts empty and nothing is lost.
 
