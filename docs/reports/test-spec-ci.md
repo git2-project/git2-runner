@@ -103,13 +103,13 @@ Each row is one test case. The tests are Go test functions in `app/`, or E2E che
 | TC-CI-18 | FR-66, NFR-03 | A registration token works once and a reused one fails; runner tokens are stored as hashes | Integration, Unit | `TestRunnerAuthAndAdmin`, `TestToken` | Pass |
 | TC-CI-19 | FR-66 | An expired registration token fails, creates no runner and stays unused | Integration | `TestExpiredRegistrationToken` (#75) | Pass |
 | TC-CI-20 | FR-67 | Runners are listed by status; a paused runner gets no job while one waits; a deleted runner's token stops working at once | Integration, E2E | `TestRunnerAuthAndAdmin`, `TestMonitoring`, S10, S11 | Pass |
-| TC-CI-21 | NFR-22 | A database fault during a runner's call answers `UNAVAILABLE`, never `UNAUTHENTICATED`, so the runner keeps its token; an admin call too | Unit | `TestDatabaseFaultIsNeverUnauthenticated`, `TestIsUnavailable` (#76) | Pass, after a fix (4.5) |
+| TC-CI-21 | NFR-22 | A database fault during a runner's call answers `UNAVAILABLE`, never `UNAUTHENTICATED`, so the runner keeps its token; an admin call too | Unit | `TestDatabaseFaultIsNeverUnauthenticated`, `TestIsUnavailable` (#76) | Pass, after a fix (4.6) |
 | TC-CI-22 | NFR-26 | Artifacts work with a directory bucket (`file://`) | Unit, Integration, E2E | `TestOpenUsesTheCIPrefix`, `TestFileURLsWriteTheirTemporaryFilesInTheBucket`, artifact tests, S1 | Pass |
 | TC-CI-23 | NFR-26 | Artifacts work with an S3-compatible bucket, with a key limited to `<prefix>ci/*` and no `s3:ListBucket`: health check, store, list, download, expire | Integration (Docker) | `TestArtifactsOnAnS3Bucket` on SeaweedFS (#77). MinIO no longer publishes images; NFR-26 names SeaweedFS | Pass |
 | TC-CI-24 | FR-07 | The health report lists PostgreSQL, Redis and the bucket. Stopping Redis shows it `down` (HTTP 503), while ci-svc keeps serving | Unit, manual | `TestReportFollowsTheChecks`, `TestCheckWritesTheMarkerOnce`, `TestHealthServiceFlag`; by hand on 8 Dec (Redis stopped → 503 within 10 s) | Pass (#69) |
 | TC-CI-25 | NFR-32 | `/metrics` exports the queue, job durations, failures by reason, runners and requests; the database numbers are correct | Unit, Integration | `TestExportsTheStats`, `TestStats`, `TestInterceptorsCountRequests` | Pass (#69). Traces: #70, not built |
 | TC-CI-26 | NFR-13 | A job queued on an idle runner starts within 5 s | E2E (timed) | `TestJobStartLatency` (build tag `timing`), 20 jobs: queued to leased at most 9 ms; to the job's first output stored, container start included, at most 518 ms (4.3) | Pass |
-| TC-CI-27 | NFR-14 | A log line reaches ci-svc's log stream within 2 s; with Dash, it reaches the browser within 2 s | E2E (timed) | `TestLiveLogLatency` (build tag `timing`): every line reached a `StreamJobLog` follower within 241 ms (4.3). The browser part, through Dash's live log (git2#83), with Bilge (#78) | Pass to ci-svc; browser **Planned** |
+| TC-CI-27 | NFR-14 | A log line reaches ci-svc's log stream within 2 s; with Dash, it reaches the browser within 2 s | E2E (timed) | `TestLiveLogLatency` (build tag `timing`): within 241 ms to a `StreamJobLog` follower. Through the gateway and dash-api's live-log stream, as Dash reads it, on the full Compose stack: within 514 ms (4.3) | Pass (drawing in the browser not timed) |
 | TC-CI-28 | R-09, M4 | A restore onto a new server: ci-svc starts with the restored secrets key and refuses another; pipelines, logs, secrets and artifacts are readable; a job running at the snapshot fails as `runner_lost`; a pending one runs; runners registered before reconnect, later ones must register again. With faults on the restored server | System | Restore and fault drill, [`test-evidence/restore-drill.sh`](test-evidence/restore-drill.sh), 35 checks (4.4). The same checks again with `git2ctl restore` when it exists (git2-deploy FR-75) | Pass (drill, 12 Dec) |
 
 ## 4. Results (as of 12 Dec)
@@ -156,6 +156,7 @@ One idle runner, ci-svc with Redis, images pulled beforehand. The setup, the raw
 | TC-CI-26, NFR-13 | queued to leased (`started_at − queued_at`) | 20 jobs | 3 ms | 9 ms | 9 ms | 5 s |
 | TC-CI-26, NFR-13 | queued to the job's first output stored (container start and the runner's 500 ms log flush included) | 20 jobs | 507 ms | 513 ms | 518 ms | 5 s |
 | TC-CI-27, NFR-14 | printed in the job to received by a `StreamJobLog` follower | 30 lines | 222 ms | 239 ms | 241 ms | 2 s |
+| TC-CI-27, NFR-14 | the same through the gateway and dash-api's live-log stream (server-sent events), as Dash reads it, on the full Compose stack | 29 lines | 453 ms | 508 ms | 514 ms | 2 s |
 
 ### 4.4 Restore and fault drill (12 Dec): 35 of 35 checks passed
 
@@ -173,7 +174,23 @@ One idle runner, ci-svc with Redis, images pulled beforehand. The setup, the raw
 
 **One thing the drill made clear:** a job pending at backup time runs again, even if it already ran on the old server after the backup. The restore docs now say so (`config.md`, `deploy.md`, `running-ci.md`).
 
-### 4.5 Defects found by testing and fixed
+### 4.5 The M3 flow on the full Compose stack (12 Dec)
+
+- **Stack:** git2-deploy's Compose file with git2 `dev/main` (Dash's pipeline and merge request APIs), git-svc `v0.6.0`, ci-svc from this branch and one runner.
+- **Driver:** the D-08 acceptance of git2-mcp (git2#122) drove it, through the gateway with a personal access token.
+- **Result:** 24 of 24 checks passed.
+
+| Step | Result |
+|---|---|
+| `git push` of `main` with a `.git2-ci.yml` (two stages, an artifact) | pipeline `success` **15 s** after the push |
+| Artifacts through dash-api | listed, and `artifacts.tar.gz` downloaded (gzip) |
+| Live log through dash-api | the job's log as server-sent events, ending with `end` |
+| Push of a branch, merge request into `main` | the branch's pipeline `success`; the merge request shows it (FR-59) |
+| Retry through dash-api | a new pipeline |
+
+**Found on the way:** `compose.yaml` gives git2 core neither `GIT_SVC_GRPC_ADDR` nor `CI_SVC_GRPC_ADDR`. Without them, Dash's repository and pipeline routes answer 503. The run added both in an override; git2-deploy has to add them for real (git2-deploy#38 covers the second).
+
+### 4.6 Defects found by testing and fixed
 
 | Found by | Defect | Fixed in |
 |---|---|---|
@@ -192,9 +209,8 @@ Open defects from these tests: none.
 
 Tracked in #73:
 
-1. **TC-CI-27, the browser part**, NFR-14: a log line through dash-api to Dash's live log page (git2#83), with Bilge. #78.
-2. **TC-CI-28 with `git2ctl restore`**, once git2-deploy has it (FR-75): the drill's checks after the Platform lane's restore. #22.
-3. Rerun the E2E script on the release used for the demo, and update section 4.
+1. **TC-CI-28 with `git2ctl restore`**, once git2-deploy has it (FR-75): the drill's checks after the Platform lane's restore. #22.
+2. Rerun the E2E script and the M3 flow on the release used for the demo, and update section 4.
 
 ## 6. How to rerun
 
