@@ -244,14 +244,16 @@ func pxpool(t *testing.T) (*pgxpool.Pool, error) {
 	return pool, err
 }
 
-// scrape returns the lines of metric name from a Prometheus endpoint.
+// scrape returns the lines of metric name from a Prometheus endpoint. url
+// is the operator's own ci-svc, from TIMING_METRICS_URL.
 func scrape(t *testing.T, url, name string) string {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil) //nolint:gosec // the operator's own endpoint
+
 	if err != nil {
 		return err.Error()
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // the operator's own endpoint
 	if err != nil {
 		return err.Error()
 	}
