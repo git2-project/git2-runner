@@ -1,0 +1,45 @@
+== setup (stack git2-smoke-1108)
+     user e2e16105, repository 2e7bb07b-28ea-4d27-a006-2fc40d10d309
+PASS S0 ci-svc publishes only 9091 on 127.0.0.1 (9091/tcp@127.0.0.1 )
+PASS S0 ci-svc refuses to start without GIT2_CI_SECRETS_KEY
+PASS S0 ci-svc started with the bucket (artifacts on)
+PASS S0 ci-svc health subcommand in the container
+PASS S0 ci-svc registration-token prints a g2rt_ token
+PASS S0 runner registers over the published runner port
+== S1 happy path: push -> 2 stages -> secret masked -> artifacts
+PASS S1 pipeline success (5 s from push)
+PASS S1 both stages succeeded in order
+PASS S1 job got the commit's files and variables
+PASS S1 secret masked in the log
+PASS S1 artifact row stored
+PASS S1 runner log says what it uploaded
+PASS S1 ListArtifacts returns artifacts.tar.gz
+PASS S1 DownloadArtifact gives a tar.gz with bin/app
+PASS S1 bytes are in the bucket volume under ci/artifacts/
+PASS S1 events in ci_svc.outbox (created, 2x job finished, finished)
+PASS S1 the push went through ci_svc.inbox
+== S2 a failing script skips the next stage
+PASS S2 pipeline failed; build script_failure exit 3; test skipped
+== S3 RetryJob makes attempt 2 in the same pipeline
+PASS S3 attempt 2 ran and failed again; pipeline final again
+== S4 an invalid .git2-ci.yml
+PASS S4 pipeline failed with the line and no jobs
+     error_message: .git2-ci.yml is invalid: line 1: build: script is required; line 3: build.scrpt: unknown key; a job has stage, image, script, variables, tags, timeout, artifacts and cache
+== S5 one push, two branches -> two pipelines
+PASS S5 b1 and b2 each got a successful pipeline
+== S6 cancel a running pipeline
+PASS S6 running job canceled in 17 s; pipeline canceled
+PASS S6 its container is gone
+== S7 Redis down: pipelines still run (polling fallback)
+PASS S7 pipeline success without Redis (3 s)
+== S8 ci-svc restarted mid-job: the job finishes
+PASS S8 pipeline success after a ci-svc restart
+== S9 runner killed mid-job -> runner_lost; restart cleans up
+PASS S9 job failed as runner_lost 64 s after the kill
+PASS S9 its container is still there before the runner restarts
+PASS S9 the restarted runner removed the leftovers
+== S10 monitoring: runner health and online status
+PASS S10 runner online with a health report
+== S11 deleting a runner revokes it
+PASS S11 the runner stopped with 'register the runner again'
+== done: 30 passed, 0 failed
